@@ -176,6 +176,9 @@ class ApiServerTest {
     void newFeatures() throws Exception {
         Res cls = call("POST", "/api/notes/classify", "{\"text\":\"wifi password: Blue#Sky22\",\"tz\":330}");
         assertEquals("credential", cls.body.get("category"));
+        assertEquals(true, cls.body.get("hasSecret"));
+        assertFalse(((String) cls.body.get("redacted")).contains("Blue#Sky"));
+        assertTrue(((String) cls.body.get("redacted")).startsWith("wifi password: "));
         Res note = call("POST", "/api/notes", "{\"text\":\"wifi password: Blue#Sky22\",\"tz\":330}");
         assertEquals(true, note.body.get("secret"));
         assertFalse(((String) note.body.get("text")).contains("Blue#Sky"));

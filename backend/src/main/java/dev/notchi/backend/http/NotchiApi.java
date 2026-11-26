@@ -10,6 +10,7 @@ import dev.notchi.backend.json.Json;
 import dev.notchi.backend.launcher.Launcher;
 import dev.notchi.backend.live.LiveActivity;
 import dev.notchi.backend.live.LiveQueue;
+import dev.notchi.backend.notes.NoteClassifier;
 import dev.notchi.backend.notes.NotesStore;
 import dev.notchi.backend.stats.DurationStats;
 
@@ -26,7 +27,7 @@ import java.util.Set;
  */
 public final class NotchiApi {
 
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
     /** What this backend can do, so the app can tell an older one apart. */
     public static final List<String> FEATURES = List.of("live", "launcher", "eta", "notes", "clipboard",
             "activity", "workspaces");
@@ -76,7 +77,12 @@ public final class NotchiApi {
         // Notes: sorted by an Aho–Corasick cue scan + structure; searched with a suffix array
         s.route("POST", "/api/notes/classify", r -> {
             Json.Fields f = r.fields();
-            return notes.classifier().classify(f.string("text"), System.currentTimeMillis(), tz(r, f)).toJson();
+            String text = f.string("text");
+            NoteClassifier.Result res = notes.classifier().classify(text, System.currentTimeMillis(), tz(r, f));
+            Map<String, Object> m = new LinkedHashMap<>(res.toJson());
+            // The text with its secrets masked, for previews (e.g. importing from Apple Notes).
+            if (!res.secretSpans().isEmpty()) m.put("redacted", res.redact(text));
+            return m;
         });
         s.route("GET", "/api/notes", r -> Map.of(
                 "algorithm", "Aho–Corasick classification, suffix-array search",
