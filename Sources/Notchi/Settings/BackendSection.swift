@@ -35,6 +35,7 @@ struct BackendSection: View {
                 .disabled(BackendLauncher.bundledJar == nil)
             Toggle("Keep clipboard history (skips passwords it can recognise)", isOn: $settings.recordClipboard)
             Toggle("Record screen time (app names only)", isOn: $settings.trackScreenTime)
+            Toggle("Slide out Notes when the cursor hits the right edge of the screen", isOn: $settings.edgeNotes)
             LabeledContent("Status") {
                 if backend.connected {
                     Text("Connected · v\(backend.version ?? "?") · 127.0.0.1:7340").foregroundStyle(.green)

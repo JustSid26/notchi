@@ -99,7 +99,7 @@ struct PageField: View {
     }
 }
 
-private func relativeDay(_ d: Date) -> String {
+func relativeDay(_ d: Date) -> String {
     let cal = Calendar.current
     let time = d.formatted(date: .omitted, time: .shortened)
     if cal.isDateInToday(d) { return "Today \(time)" }
@@ -132,6 +132,8 @@ final class NotesModel: ObservableObject {
     @Published var preview: NotePreview?
     @Published var flash: String?
     @Published var revealed: Set<String> = []
+    /// The note you just saved, so the list can point it out.
+    @Published var lastSaved: String?
     private var previewWork: DispatchWorkItem?
     private var searchWork: DispatchWorkItem?
 
@@ -174,6 +176,10 @@ final class NotesModel: ObservableObject {
                 if let due = note.dueAt { msg += " · \(relativeDay(due))" }
                 if note.secret { msg += " · secret kept in Keychain" }
                 self.show(msg)
+                self.lastSaved = note.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                    if self?.lastSaved == note.id { self?.lastSaved = nil }
+                }
                 self.refresh()
             } else if let error {
                 self.show(error)

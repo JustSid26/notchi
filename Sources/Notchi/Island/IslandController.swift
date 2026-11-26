@@ -45,6 +45,8 @@ final class IslandController: ObservableObject {
     let notes = NotesModel()
     let clips = ClipsModel()
     let activity = ActivityModel()
+    /// The Notes drawer on the right screen edge.
+    let sideNotes = SideNotesController()
     private var lastCatalogUpload = Date.distantPast
     private var reminderTimer: Timer?
 
@@ -137,6 +139,7 @@ final class IslandController: ObservableObject {
 
         layoutCat()
         wire()
+        sideNotes.start()
 
         let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
@@ -328,6 +331,7 @@ final class IslandController: ObservableObject {
         let islandLocal = local(m, in: panel.frame)
         let catLocal = local(m, in: catPanel.frame)
         islandMouse = islandLocal
+        sideNotes.track(m, dt: dt)
         if isOpen { trackOpen(islandLocal, dt) } else { trackClosed(islandLocal, catLocal, dt) }
         if settings.showCat {
             if dock == .notch {
@@ -505,6 +509,7 @@ final class IslandController: ObservableObject {
     private func handleKey(_ e: NSEvent) -> NSEvent? {
         guard isOpen else { return e }
         if e.keyCode == 53 { close(); return nil }   // Esc
+        if e.window === panel, TextEditKeys.handle(e) { engaged = true; return nil }
         let isArrowSwitch = e.modifierFlags.contains(.command) && (e.keyCode == 125 || e.keyCode == 126)
         if !isArrowSwitch { engaged = true }
         // ⌘↓ / ⌘↑ switch between pinned terminal tabs.
@@ -659,6 +664,7 @@ final class IslandController: ObservableObject {
         case "push", "activity": activities.push(q)
         case "end": if let id = q["id"] { activities.end(id: id) }
         case "open": open(.programmatic)
+        case "notes": sideNotes.show(.programmatic)   // notchi://notes — the right-edge drawer
         case "page":
             // notchi://page?to=notes|clipboard|activity|home
             open(.programmatic)

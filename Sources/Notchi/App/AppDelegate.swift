@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(item("Open Island", #selector(openIsland), key: ""))
+        menu.addItem(item("Quick Notes", #selector(openNotes), key: ""))
 
         let position = NSMenuItem(title: "Island Position", action: nil, keyEquivalent: "")
         let sub = NSMenu()
@@ -72,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openIsland() { controller.open(.programmatic) }
+    @objc private func openNotes() { controller.sideNotes.show(.programmatic) }
     @objc private func openSettings() { controller.openSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

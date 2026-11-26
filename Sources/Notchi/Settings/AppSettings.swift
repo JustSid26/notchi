@@ -219,6 +219,7 @@ final class AppSettings: ObservableObject {
         static let autoStartBackend = "autoStartBackend"
         static let recordClipboard = "recordClipboard"
         static let trackScreenTime = "trackScreenTime"
+        static let edgeNotes = "edgeNotes"
     }
 
     @Published var showCat: Bool { didSet { d.set(showCat, forKey: K.showCat) } }
@@ -233,6 +234,8 @@ final class AppSettings: ObservableObject {
     @Published var recordClipboard: Bool { didSet { d.set(recordClipboard, forKey: K.recordClipboard) } }
     /// Record which app is in front, for the Activity page and Workspaces.
     @Published var trackScreenTime: Bool { didSet { d.set(trackScreenTime, forKey: K.trackScreenTime) } }
+    /// Slide the Notes drawer out when the cursor is pushed against the right screen edge.
+    @Published var edgeNotes: Bool { didSet { d.set(edgeNotes, forKey: K.edgeNotes) } }
     @Published var coat: CatCoat { didSet { d.set(coat.rawValue, forKey: K.coat) } }
     @Published var dogCoat: DogCoat { didSet { d.set(dogCoat.rawValue, forKey: K.dogCoat) } }
     @Published var birdCoat: BirdCoat { didSet { d.set(birdCoat.rawValue, forKey: K.birdCoat) } }
@@ -289,6 +292,7 @@ final class AppSettings: ObservableObject {
         autoStartBackend = d.object(forKey: K.autoStartBackend) as? Bool ?? true
         recordClipboard = d.object(forKey: K.recordClipboard) as? Bool ?? true
         trackScreenTime = d.object(forKey: K.trackScreenTime) as? Bool ?? true
+        edgeNotes = d.object(forKey: K.edgeNotes) as? Bool ?? true
         dogCoat = DogCoat(rawValue: d.string(forKey: K.dogCoat) ?? "") ?? .shiba
         birdCoat = BirdCoat(rawValue: d.string(forKey: K.birdCoat) ?? "") ?? .budgie
         walkRange = d.double(forKey: K.walkRange)
