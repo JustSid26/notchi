@@ -37,6 +37,29 @@ class NoteClassifierTest {
     }
 
     @Test
+    @DisplayName("password lists as people keep them in notes: 'site: password', 'user / pass', value on the next line")
+    void notesStyleLists() {
+        String gmail = "gmail: Sunset2024!";
+        assertEquals(CREDENTIAL, r(gmail).category());
+        assertEquals("gmail: ••••••4!", r(gmail).redact(gmail));
+        String insta = "instagram: sid.lama / Insta#2025";
+        assertEquals(CREDENTIAL, r(insta).category());
+        assertTrue(r(insta).redact(insta).startsWith("instagram: sid.lama / "));
+        assertFalse(r(insta).redact(insta).contains("Insta#"));
+        String below = "Netflix\npassword\nmovieNight9";
+        assertEquals(CREDENTIAL, r(below).category());
+        assertFalse(r(below).redact(below).contains("movieNight"));
+        String pin = "Bank card\npin:\n4821";
+        assertFalse(r(pin).redact(pin).contains("4821"));
+        // Labelled values that aren't passwords stay visible.
+        assertTrue(r("Project: NotchiV2").secretSpans().isEmpty());
+        assertTrue(r("Release: v2.0.1-beta").secretSpans().isEmpty());
+        assertTrue(r("Agenda: Q3 OKRs with Jay").secretSpans().isEmpty());
+        assertTrue(r("see https://Example.com/Docs2024!").secretSpans().isEmpty());
+        assertTrue(r("Passwords\nchange them every month").secretSpans().isEmpty());
+    }
+
+    @Test
     @DisplayName("passphrases, 'is', URLs and lone passwords: the whole secret is hidden and nothing leaks")
     void reviewedLeaks() {
         String pass = "wifi password: correct horse battery staple";

@@ -214,6 +214,10 @@ public final class NoteClassifier {
             int[] val = valueAfter(text, v[0], v[1] == 1);
             if (val != null) addSpan(secrets, val[0], val[1]);
         }
+        // "gmail: Sunset2024!", "instagram: sid.lama / Insta#2025": a strong password after a label.
+        labelledPasswords(text, secrets);
+        // "password" on a line of its own, the value on the next line.
+        valueBelow(text, secrets);
         // A private key block hides from its BEGIN line to its END line.
         String lowText = text.toLowerCase(Locale.ROOT);
         int begin = lowText.indexOf("-----begin");
@@ -433,6 +437,73 @@ public final class NoteClassifier {
         // Mixed case plus a digit or symbol: "Tr0ub4dor&3" yes; "report_final2.pdf", UUIDs and
         // version strings no.
         return lower && upper && (digit || symbol);
+    }
+
+    /**
+     * In a "label: value" line (":" or "=" within the first 40 characters, label of at most four
+     * words), hides each value token that is clearly a password: {@link #looksLikePassword} plus
+     * either a digit and a symbol, or 10+ characters. "Project: NotchiV2" stays visible.
+     */
+    private static void labelledPasswords(String s, List<int[]> secrets) {
+        int lineStart = 0;
+        while (lineStart <= s.length()) {
+            int lineEnd = s.indexOf('\n', lineStart);
+            if (lineEnd < 0) lineEnd = s.length();
+            int sep = -1;
+            for (int i = lineStart; i < Math.min(lineEnd, lineStart + 40); i++) {
+                char c = s.charAt(i);
+                if (c == ':' || c == '=') { sep = i; break; }
+            }
+            if (sep > lineStart) {
+                String label = s.substring(lineStart, sep).strip();
+                boolean isUrlScheme = sep + 2 < lineEnd && s.charAt(sep + 1) == '/' && s.charAt(sep + 2) == '/';
+                if (!label.isEmpty() && label.split("\\s+").length <= 4 && !isUrlScheme) {
+                    for (int[] t : tokens(s.substring(sep + 1, lineEnd))) {
+                        int a = sep + 1 + t[0], b = sep + 1 + t[1];
+                        String raw = s.substring(a, b);
+                        // Keep "!", "#" and the like: in a password list they're part of it.
+                        // Only quotes, brackets and a trailing comma or semicolon are dropped.
+                        String tok = raw.replaceAll("^[\"'“‘(\\[]+", "").replaceAll("[\"'”’)\\],;]+$", "");
+                        if (tok.isEmpty()) continue;
+                        String low = tok.toLowerCase(Locale.ROOT);
+                        if (isUrl(low) || isEmail(tok) || !looksLikePassword(tok)) continue;
+                        boolean digit = false, symbol = false;
+                        for (int i = 0; i < tok.length(); i++) {
+                            char c = tok.charAt(i);
+                            if (Character.isDigit(c)) digit = true;
+                            else if (!Character.isLetter(c)) symbol = true;
+                        }
+                        if ((digit && symbol) || tok.length() >= 10) {
+                            int off = a + raw.indexOf(tok);
+                            addSpan(secrets, off, off + tok.length());
+                        }
+                    }
+                }
+            }
+            lineStart = lineEnd + 1;
+        }
+    }
+
+    private static final Set<String> VALUE_BELOW_WORDS = Set.of("password", "passwd", "passcode", "pwd", "pass", "pin");
+
+    /** "password" (or "pin") alone on a line: the next line, if it is a single word, is the value. */
+    private static void valueBelow(String s, List<int[]> secrets) {
+        String[] lines = s.split("\n", -1);
+        int pos = 0;
+        for (int i = 0; i < lines.length - 1; i++) {
+            String word = lines[i].strip().toLowerCase(Locale.ROOT);
+            if (word.endsWith(":")) word = word.substring(0, word.length() - 1).strip();
+            int next = pos + lines[i].length() + 1;
+            if (VALUE_BELOW_WORDS.contains(word)) {
+                String v = lines[i + 1].strip();
+                if (v.length() >= 4 && v.length() <= 64 && v.chars().noneMatch(Character::isWhitespace)
+                        && !isUrl(v.toLowerCase(Locale.ROOT)) && !isEmail(v)) {
+                    int off = next + lines[i + 1].indexOf(v);
+                    addSpan(secrets, off, off + v.length());
+                }
+            }
+            pos = next;
+        }
     }
 
     /** Shannon entropy in bits per character. Random keys score ~4–6; words and paths ~2.5–3.5. */
