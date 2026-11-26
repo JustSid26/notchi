@@ -211,14 +211,43 @@ extension Backend {
         }
     }
 
+    struct SecretCheck {
+        let kind: NoteKind
+        let hasSecret: Bool
+        /// The text with its secrets masked (backend 1.1.1+).
+        let redacted: String?
+    }
+
+    /// Classifies text and, if it holds a secret, returns it masked. Nothing is stored.
+    func checkSecret(_ text: String) async -> SecretCheck? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard connected, !t.isEmpty, t.count <= 5_000 else { return nil }
+        return await withCheckedContinuation { cont in
+            call("POST", "/api/notes/classify", json: ["text": t, "tz": Self.utcOffsetMinutes]) { r in
+                guard let r, r.ok else { return cont.resume(returning: nil) }
+                cont.resume(returning: SecretCheck(kind: NoteKind(r.json["category"] as? String),
+                                                   hasSecret: r.json["hasSecret"] as? Bool ?? false,
+                                                   redacted: r.json["redacted"] as? String))
+            }
+        }
+    }
+
+    func createNote(_ text: String, id: String? = nil) async -> (NoteItem?, String?) {
+        await withCheckedContinuation { cont in
+            createNote(text, id: id) { n, e in cont.resume(returning: (n, e)) }
+        }
+    }
+
     /// Saves a note. A password or key is kept in the macOS Keychain; the backend only stores
     /// the redacted text. The original goes into the Keychain *before* the request (under an id
     /// we choose), so a lost reply can't lose a secret.
-    func createNote(_ text: String, done: @escaping (NoteItem?, String?) -> Void) {
+    /// `id` lets a caller make saving idempotent: the backend returns the existing note for an id
+    /// it already has (the Apple Notes import uses this so running it twice adds nothing).
+    func createNote(_ text: String, id: String? = nil, done: @escaping (NoteItem?, String?) -> Void) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return done(nil, nil) }
         guard connected else { return done(nil, "Start the Java backend to save notes") }
-        let id = UUID().uuidString.lowercased()
+        let id = id ?? UUID().uuidString.lowercased()
         Self.storeSecret(id: id, text: t, secret: "")
         call("POST", "/api/notes", json: ["id": id, "text": t, "tz": Self.utcOffsetMinutes]) { r in
             guard let r else { return done(nil, "Backend not reachable") }

@@ -39,6 +39,7 @@ The switcher at the bottom-left of the island opens three more pages. They run o
   - "buy milk" becomes a **to-do**, a URL a **link**, and a phone number or e-mail a **contact**.
   - Code and ideas get their own groups.
   - "wifi password: …" becomes a **password**: hidden, and stored in your Mac's Keychain.
+  - **Import from Apple Notes:** Settings → Java backend → Import passwords… finds the passwords, keys and logins in your Apple Notes and lists them with the secret masked. The ones you tick go into your Keychain under Passwords. Apple Notes isn't changed.
   - **Quick Notes:** push the cursor against the right edge of the screen and a Notes drawer slides out. Type, press Return, and the note appears under its heading (Shift-Return adds a new line). It also opens from the menu-bar paw or `notchi://notes`.
 - **Clipboard:** everything you've copied, newest first. Click to copy again, or search inside any clip. Passwords, and anything a password manager marks as private, are never kept.
 - **Activity:** today's screen time per app, an hourly chart, your busiest hour and longest focus run.

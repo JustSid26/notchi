@@ -37,7 +37,7 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Notchi shows what's playing in Spotify and Music, and reads, focuses and types into your pinned terminal tabs (iTerm2 / Terminal).</string>
+	<string>Notchi shows what's playing in Spotify and Music, reads, focuses and types into your pinned terminal tabs (iTerm2 / Terminal), and, when you ask it to, reads Apple Notes to import your passwords.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

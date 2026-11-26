@@ -666,6 +666,7 @@ final class IslandController: ObservableObject {
         case "open": open(.programmatic)
         case "notes": sideNotes.show(.programmatic)   // notchi://notes — the right-edge drawer
         case "close": close(); sideNotes.hide()      // notchi://close — the island and the drawer
+        case "import-notes": MainActor.assumeIsolated { ImportWindowController.shared.show() }   // passwords from Apple Notes
         case "page":
             // notchi://page?to=notes|clipboard|activity|home
             open(.programmatic)
