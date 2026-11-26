@@ -79,12 +79,12 @@ final class IslandController: ObservableObject {
     /// A pinned tab is selected: the island grows to show its conversation.
     var showsTranscript: Bool { terminals.selected != nil }
     var panelSize: CGSize { Metrics.panelSize(dock) }
-    var expandedWidth: CGFloat { Metrics.expandedWidth(dock, rail: hasTerminals) }
+    var expandedWidth: CGFloat { Metrics.expandedWidth(dock, rail: hasTerminals, page: isOpen ? page : .home) }
     var headerHeight: CGFloat { dock == .notch ? geometry.notchHeight : Metrics.edgeHeaderHeight }
     var expandedHeight: CGFloat {
         Metrics.expandedHeight(dock, header: headerHeight, answer: claude.hasAnswer && page == .home,
                                terminals: hasTerminals, terminalCount: terminals.tabs.count,
-                               transcript: showsTranscript && page == .home)
+                               transcript: showsTranscript && page == .home, page: isOpen ? page : .home)
     }
 
     // MARK: - Lifecycle
@@ -665,6 +665,7 @@ final class IslandController: ObservableObject {
         case "end": if let id = q["id"] { activities.end(id: id) }
         case "open": open(.programmatic)
         case "notes": sideNotes.show(.programmatic)   // notchi://notes — the right-edge drawer
+        case "close": close(); sideNotes.hide()      // notchi://close — the island and the drawer
         case "page":
             // notchi://page?to=notes|clipboard|activity|home
             open(.programmatic)
