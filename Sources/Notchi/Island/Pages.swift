@@ -17,6 +17,9 @@ enum IslandPage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Pages that are mostly a list (the island grows for these).
+    var isList: Bool { self == .notes || self == .clipboard }
+
     var title: String {
         switch self {
         case .home: "Home"

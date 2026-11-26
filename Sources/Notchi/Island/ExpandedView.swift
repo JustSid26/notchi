@@ -53,11 +53,13 @@ struct ExpandedView: View {
                             }
                             .frame(height: 56)
                         case .notes:
-                            NotesPage(model: c.notes, backend: c.backend).frame(height: 84 + 10 + 56)
+                            NotesPage(model: c.notes, backend: c.backend).frame(height: Metrics.pageHeight(.notes))
                         case .clipboard:
-                            ClipboardPage(model: c.clips, backend: c.backend, settings: settings).frame(height: 84 + 10 + 56)
+                            ClipboardPage(model: c.clips, backend: c.backend, settings: settings)
+                                .frame(height: Metrics.pageHeight(.clipboard))
                         case .activity:
-                            ActivityPage(model: c.activity, backend: c.backend, settings: settings).frame(height: 84 + 10 + 56)
+                            ActivityPage(model: c.activity, backend: c.backend, settings: settings)
+                                .frame(height: Metrics.pageHeight(.activity))
                         }
                         // Page switcher, then the page's own input on the bottom row.
                         HStack(spacing: 8) {
