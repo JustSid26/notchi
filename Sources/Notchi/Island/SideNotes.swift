@@ -22,6 +22,10 @@ final class SideNotesController: ObservableObject {
     static let margin: CGFloat = 28
 
     private var panel: NotchPanel!
+    /// The drawer's background lives in a window of its own that never takes the keyboard,
+    /// like the island's. macOS draws Liquid Glass dark and flat in the window you're typing
+    /// in, so drawing it in the drawer itself made it go dark the moment you clicked in.
+    private var surface: SurfacePanel!
     private var openReason: OpenReason = .hover
     /// You clicked or typed in the drawer since it opened. A drawer you only hovered closes
     /// when the cursor leaves; an engaged one stays until you click elsewhere or press Esc.
@@ -50,6 +54,13 @@ final class SideNotesController: ObservableObject {
         host.autoresizingMask = [.width, .height]
         p.contentView = host
         panel = p
+
+        let sp = SurfacePanel(frame: p.frame)
+        let glassHost = NSHostingView(rootView: SideNotesSurfaceView(side: self, settings: settings))
+        glassHost.sizingOptions = []
+        glassHost.autoresizingMask = [.width, .height]
+        sp.contentView = glassHost
+        surface = sp
 
         NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: p)
             .sink { [weak self] _ in
@@ -169,6 +180,7 @@ final class SideNotesController: ObservableObject {
             place(on: screen, cursorY: reason == .hover ? NSEvent.mouseLocation.y : nil)
             panel.ignoresMouseEvents = false
             panel.orderFrontRegardless()
+            surface.order(.below, relativeTo: panel.windowNumber)
             model.refresh()
             DispatchQueue.main.async {
                 withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) { self.isOpen = true }
@@ -189,6 +201,7 @@ final class SideNotesController: ObservableObject {
         let w = DispatchWorkItem { [weak self] in
             guard let self, !self.isOpen else { return }
             self.panel.orderOut(nil)
+            self.surface.orderOut(nil)
         }
         hideWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
@@ -211,8 +224,9 @@ final class SideNotesController: ObservableObject {
         if let y = cursorY { cy = min(max(cy, y - half + 60), y + half - 60) }
         cy = min(max(cy, vf.minY + half + 8), vf.maxY - half - 8)
         let w = Self.width + Self.margin
-        panel.setFrame(NSRect(x: f.maxX - w, y: cy - half - Self.margin, width: w, height: h + 2 * Self.margin),
-                       display: true)
+        let frame = NSRect(x: f.maxX - w, y: cy - half - Self.margin, width: w, height: h + 2 * Self.margin)
+        panel.setFrame(frame, display: true)
+        surface.setFrame(frame, display: true)
     }
 }
 
@@ -228,6 +242,30 @@ private struct RightEdgeShape: Shape {
     }
 }
 
+private extension View {
+    /// Flush with the right edge; slid off-screen while closed. Shared by the drawer and its
+    /// background window so the two move as one.
+    func drawerPlacement(_ side: SideNotesController) -> some View {
+        frame(width: SideNotesController.width, height: side.height)
+            .offset(x: side.isOpen ? 0 : SideNotesController.width + SideNotesController.margin + 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// The drawer's background (solid, frosted or Liquid Glass), drawn in the SurfacePanel behind it.
+struct SideNotesSurfaceView: View {
+    @ObservedObject var side: SideNotesController
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        IslandSurface(shape: RightEdgeShape(flare: SideNotesController.flare, radius: 26),
+                      style: settings.islandStyle, theme: settings.theme, opacity: settings.islandOpacity)
+            .shadow(color: .black.opacity(settings.islandStyle == .glass ? 0.3 : 0.4), radius: 22, x: -6)
+            .drawerPlacement(side)
+    }
+}
+
 struct SideNotesView: View {
     @ObservedObject var side: SideNotesController
     @ObservedObject var model: NotesModel
@@ -238,7 +276,6 @@ struct SideNotesView: View {
     private var ready: Bool { backend.connected && backend.supports("notes") }
 
     var body: some View {
-        let shape = RightEdgeShape(flare: SideNotesController.flare, radius: 26)
         VStack(alignment: .leading, spacing: 10) {
             header
             if side.searching { searchField }
@@ -250,14 +287,7 @@ struct SideNotesView: View {
         .padding(.leading, 14)
         .padding(.trailing, 12)
         .padding(.vertical, SideNotesController.flare + 12)
-        .frame(width: SideNotesController.width, height: side.height)
-        .background(
-            IslandSurface(shape: shape, style: settings.islandStyle, theme: settings.theme, opacity: settings.islandOpacity)
-                .shadow(color: .black.opacity(0.4), radius: 22, x: -6)
-        )
-        .offset(x: side.isOpen ? 0 : SideNotesController.width + SideNotesController.margin + 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-        .environment(\.colorScheme, .dark)
+        .drawerPlacement(side)
         .acceptsActivationClicks()
     }
 
