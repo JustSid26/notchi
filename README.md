@@ -39,11 +39,12 @@ The switcher at the bottom-left of the island opens three more pages. They run o
   - "buy milk" becomes a **to-do**, a URL a **link**, and a phone number or e-mail a **contact**.
   - Code and ideas get their own groups.
   - "wifi password: …" becomes a **password**: hidden, and stored in your Mac's Keychain.
+  - **Quick Notes:** push the cursor against the right edge of the screen and a Notes drawer slides out. Type, press Return, and the note appears under its heading (Shift-Return adds a new line). It also opens from the menu-bar paw or `notchi://notes`.
 - **Clipboard:** everything you've copied, newest first. Click to copy again, or search inside any clip. Passwords, and anything a password manager marks as private, are never kept.
 - **Activity:** today's screen time per app, an hourly chart, your busiest hour and longest focus run.
   - **Workspaces** are apps you keep using together, like Figma + Slack + Chrome. One click opens them all.
 
-Everything stays on your Mac. Screen time records only which app is in front, never window titles or content. You can turn off clipboard history and screen time in Settings → Java backend.
+Everything stays on your Mac. Screen time records only which app is in front, never window titles or content. You can turn off clipboard history, screen time and the right-edge drawer in Settings → Java backend.
 
 ## Make it yours
 
