@@ -60,6 +60,27 @@ class NoteClassifierTest {
     }
 
     @Test
+    @DisplayName("code is never taken for a password (programming notes imported from Apple Notes)")
+    void codeIsNotAPassword() {
+        for (String code : new String[]{
+                "String ch = sc.next().charAt(0);",
+                "System.out.println(area);",
+                "if(ch == \"triangle\") area = calcArea();",
+                "String s = \"HelloWorld1\";",
+                "let token = getToken(userId)",
+                "password = readPassword();",
+                "int total = Integer.parseInt(input);",
+                "Scanner sc = new Scanner(System.in);",
+        }) {
+            assertTrue(r(code).secretSpans().isEmpty(), code);
+        }
+        // Real passwords with brackets or symbols still count.
+        assertFalse(r("wifi password: (Blue#Sky22)").secretSpans().isEmpty());
+        assertFalse(r("gmail: Sunset2024!").secretSpans().isEmpty());
+        assertFalse(r("Tr0ub4dor&3").secretSpans().isEmpty());
+    }
+
+    @Test
     @DisplayName("passphrases, 'is', URLs and lone passwords: the whole secret is hidden and nothing leaks")
     void reviewedLeaks() {
         String pass = "wifi password: correct horse battery staple";

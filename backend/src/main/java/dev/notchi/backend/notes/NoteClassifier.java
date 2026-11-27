@@ -203,7 +203,8 @@ public final class NoteClassifier {
             String only = stripPunctuation(text.strip());
             int off = text.indexOf(only);
             String low = only.toLowerCase(Locale.ROOT);
-            if (!only.isEmpty() && !isUrl(low) && !isEmail(only) && looksLikePassword(only)) {
+            if (!only.isEmpty() && !isUrl(low) && !isEmail(only) && looksLikePassword(only)
+                    && !looksLikeCode(text.strip())) {
                 addSpan(secrets, off, off + only.length());
             }
         }
@@ -400,6 +401,7 @@ public final class NoteClassifier {
             if (rest.chars().anyMatch(Character::isDigit) || rest.length() >= 20) return true;
         }
         if (tok.length() < 16 || tok.length() > 512) return false;
+        if (looksLikeCode(tok)) return false;
         // Paths, UUIDs and commit hashes are high-entropy but not secrets on their own.
         if (low.startsWith("/") || low.startsWith("~/") || low.startsWith("./")) return false;
         if (low.chars().allMatch(c -> Character.digit(c, 16) >= 0 || c == '-')) return false;
@@ -424,6 +426,7 @@ public final class NoteClassifier {
      */
     static boolean looksLikePassword(String t) {
         if (t.length() < 8 || t.length() > 64) return false;
+        if (looksLikeCode(t)) return false;
         if (t.startsWith("/") || t.startsWith("~/") || t.startsWith("./") || t.startsWith("#")) return false;
         boolean lower = false, upper = false, digit = false, symbol = false;
         for (int i = 0; i < t.length(); i++) {
@@ -437,6 +440,32 @@ public final class NoteClassifier {
         // Mixed case plus a digit or symbol: "Tr0ub4dor&3" yes; "report_final2.pdf", UUIDs and
         // version strings no.
         return lower && upper && (digit || symbol);
+    }
+
+    private static final String[] CODE_OPERATORS = {"==", "!=", "&&", "||", "->", "=>", "::", "()", "++", "+=", "<<", ">>"};
+
+    /**
+     * Code, not a password: "sc.next().charAt(0);", "System.out.println(x)", "a==b". Passwords
+     * can hold brackets, but a name followed by "(…)" or a trailing ";" is a program.
+     */
+    static boolean looksLikeCode(String t) {
+        if (t.endsWith(";") || t.endsWith("{") || t.endsWith("}")) return true;
+        for (String op : CODE_OPERATORS) if (t.contains(op)) return true;
+        int open = t.indexOf('(');
+        return open > 0 && t.indexOf(')', open) > open
+                && (Character.isLetterOrDigit(t.charAt(open - 1)) || t.charAt(open - 1) == '_');
+    }
+
+    private static final Set<String> CODE_TYPES = Set.of("string", "int", "char", "double", "float", "long", "short",
+            "byte", "boolean", "bool", "var", "let", "const", "final", "static", "public", "private", "auto", "val");
+
+    /** A source-code line ("String s = \"Hello1\";", "let x = …", "// note"), never a password list. */
+    private static boolean codeLine(String line, String label) {
+        String l = line.strip();
+        if (l.endsWith(";") || l.endsWith("{") || l.endsWith("}") || l.startsWith("//") || l.startsWith("#")) return true;
+        if (label.contains("(") || label.contains("[") || label.contains(".")) return true;
+        String[] words = label.strip().split("\\s+");
+        return words.length >= 2 && CODE_TYPES.contains(words[0].toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -457,7 +486,8 @@ public final class NoteClassifier {
             if (sep > lineStart) {
                 String label = s.substring(lineStart, sep).strip();
                 boolean isUrlScheme = sep + 2 < lineEnd && s.charAt(sep + 1) == '/' && s.charAt(sep + 2) == '/';
-                if (!label.isEmpty() && label.split("\\s+").length <= 4 && !isUrlScheme) {
+                if (!label.isEmpty() && label.split("\\s+").length <= 4 && !isUrlScheme
+                        && !codeLine(s.substring(lineStart, lineEnd), label)) {
                     for (int[] t : tokens(s.substring(sep + 1, lineEnd))) {
                         int a = sep + 1 + t[0], b = sep + 1 + t[1];
                         String raw = s.substring(a, b);
@@ -580,6 +610,7 @@ public final class NoteClassifier {
             String val = s.substring(start, end);
             String low = val.toLowerCase(Locale.ROOT);
             if (isUrl(low) && !low.contains("@") && !low.contains("?")) return null;    // "password reset: https://…"
+            if (looksLikeCode(s.substring(start, lineEnd).strip())) return null;       // "token = getToken(id);"
             if (isEmail(val)) return null;
             if (passwordWord && NOT_A_PASSWORD.contains(low.split("\\s+")[0]) && !hasDigitOrSymbol(val)
                     && s.charAt(start - 1) != ':' && sep < 0) {
