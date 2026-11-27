@@ -73,10 +73,12 @@ struct NoteItem: Identifiable, Equatable {
     let reasons: [String]
     let urls: [String]
     let dueAt: Date?
-    let done: Bool
+    var done: Bool
     let pinned: Bool
     let secret: Bool
     let updated: Date
+    /// Ticked lines of a checklist (line numbers in `text`).
+    var checked: Set<Int>
 
     init?(_ d: [String: Any]) {
         guard let id = d["id"] as? String, let text = d["text"] as? String else { return nil }
@@ -89,7 +91,52 @@ struct NoteItem: Identifiable, Equatable {
         done = d["done"] as? Bool ?? false
         pinned = d["pinned"] as? Bool ?? false
         secret = d["secret"] as? Bool ?? false
+        checked = Set((d["checked"] as? [NSNumber] ?? []).map(\.intValue))
         updated = Date(timeIntervalSince1970: ((d["updated"] as? NSNumber)?.doubleValue ?? 0) / 1000)
+    }
+}
+
+struct ChecklistItem: Identifiable {
+    /// The line number in the note's text (what the backend stores as ticked).
+    let line: Int
+    let text: String
+    var id: Int { line }
+}
+
+extension NoteItem {
+    /// "- buy milk", "• eggs", "[ ] call Jay", "1. book flights" → (true, "buy milk")
+    static func stripBullet(_ s: String) -> (Bool, String) {
+        for b in ["- [ ] ", "- [x] ", "[ ] ", "[x] ", "[X] ", "☐ ", "☑ ", "✓ ", "- ", "* ", "• ", "– "] where s.hasPrefix(b) {
+            return (true, String(s.dropFirst(b.count)).trimmingCharacters(in: .whitespaces))
+        }
+        if let dot = s.firstIndex(where: { $0 == "." || $0 == ")" }), s.distance(from: s.startIndex, to: dot) <= 3,
+           Int(s[..<dot]) != nil, s[s.index(after: dot)...].hasPrefix(" ") {
+            return (true, String(s[s.index(after: dot)...]).trimmingCharacters(in: .whitespaces))
+        }
+        return (false, s)
+    }
+
+    /// A note made of list lines is a checklist you can tick line by line. A to-do qualifies with
+    /// any lines under a title ("Todo / buy milk / call Jay"); other notes need two or more
+    /// bulleted lines. The first line is the title unless it is itself bulleted.
+    var checklist: (title: String?, items: [ChecklistItem])? {
+        guard !secret, kind != .credential, kind != .code, text.contains("\n") else { return nil }
+        var title: String?
+        var items: [ChecklistItem] = []
+        var bullets = 0
+        for (i, raw) in text.components(separatedBy: "\n").enumerated() {
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty else { continue }
+            let (isBullet, body) = Self.stripBullet(t)
+            if isBullet { bullets += 1 }
+            if title == nil, items.isEmpty, !isBullet {
+                title = t
+                continue
+            }
+            items.append(ChecklistItem(line: i, text: body))
+        }
+        if kind == .todo, !items.isEmpty { return (title, items) }
+        return bullets >= 2 ? (title, items) : nil
     }
 }
 

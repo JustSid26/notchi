@@ -135,6 +135,8 @@ final class NotesModel: ObservableObject {
     @Published var preview: NotePreview?
     @Published var flash: String?
     @Published var revealed: Set<String> = []
+    /// Notes opened up to show all of their text.
+    @Published var expanded: Set<String> = []
     /// The note you just saved, so the list can point it out.
     @Published var lastSaved: String?
     private var previewWork: DispatchWorkItem?
@@ -190,7 +192,28 @@ final class NotesModel: ObservableObject {
         }
     }
 
-    func toggleDone(_ n: NoteItem) { Backend.shared.updateNote(n.id, ["done": !n.done]) { [weak self] in self?.refresh() } }
+    func toggleDone(_ n: NoteItem) {
+        let done = !n.done
+        if let i = notes.firstIndex(where: { $0.id == n.id }) { notes[i].done = done }   // tick shows at once
+        Backend.shared.updateNote(n.id, ["done": done]) { [weak self] in self?.refresh() }
+    }
+
+    /// Ticks one line of a checklist. The note counts as done once every line is ticked.
+    func toggleItem(_ n: NoteItem, line: Int) {
+        guard let list = n.checklist else { return }
+        var checked = n.checked
+        if checked.contains(line) { checked.remove(line) } else { checked.insert(line) }
+        let done = list.items.allSatisfy { checked.contains($0.line) }
+        if let i = notes.firstIndex(where: { $0.id == n.id }) {
+            notes[i].checked = checked
+            notes[i].done = done
+        }
+        Backend.shared.updateNote(n.id, ["checked": checked.sorted(), "done": done]) { [weak self] in self?.refresh() }
+    }
+
+    func toggleExpanded(_ n: NoteItem) {
+        if expanded.contains(n.id) { expanded.remove(n.id) } else { expanded.insert(n.id) }
+    }
     func togglePin(_ n: NoteItem) { Backend.shared.updateNote(n.id, ["pinned": !n.pinned]) { [weak self] in self?.refresh() } }
     func move(_ n: NoteItem, to k: NoteKind) {
         if k == .credential {
@@ -307,6 +330,18 @@ struct NoteRow: View {
     @ObservedObject var model: NotesModel
     @State private var hover = false
 
+    /// Collapsed checklists show this many lines.
+    private static let collapsedItems = 4
+
+    private var expanded: Bool { model.expanded.contains(note.id) }
+    private var checkable: Bool { note.kind == .todo || note.kind == .reminder }
+
+    /// More text than the collapsed row shows.
+    private var isLong: Bool {
+        if let list = note.checklist { return list.items.count > Self.collapsedItems }
+        return note.text.filter { $0 == "\n" }.count >= 2 || note.text.count > 90
+    }
+
     private var meta: String? {
         var parts: [String] = []
         if let due = note.dueAt {
@@ -317,19 +352,26 @@ struct NoteRow: View {
             parts.append(host.replacingOccurrences(of: "www.", with: ""))
         }
         if note.secret { parts.append("hidden · kept in your Keychain") }
+        if let list = note.checklist {
+            parts.append("\(list.items.filter { note.checked.contains($0.line) }.count) of \(list.items.count) done")
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: note.kind.symbol).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(note.kind.tint).frame(width: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.displayText(note))
-                    .font(.system(size: 11.5, weight: .medium, design: note.kind == .code ? .monospaced : .rounded))
-                    .strikethrough(note.done, color: .white.opacity(0.5))
-                    .foregroundStyle(.white.opacity(note.done ? 0.45 : 0.92))
-                    .lineLimit(2)
+        HStack(alignment: .top, spacing: 8) {
+            leading.padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                if let list = note.checklist {
+                    checklist(list)
+                } else {
+                    Text(model.displayText(note))
+                        .font(.system(size: 11.5, weight: .medium, design: note.kind == .code ? .monospaced : .rounded))
+                        .strikethrough(note.done, color: .white.opacity(0.5))
+                        .foregroundStyle(.white.opacity(note.done ? 0.45 : 0.92))
+                        .lineLimit(expanded ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: expanded)
+                }
                 if let meta {
                     Text(meta).font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(note.dueAt.map { $0 < Date() && !note.done } == true ? Color(hex: 0xFF9F43) : .white.opacity(0.45))
@@ -338,29 +380,15 @@ struct NoteRow: View {
             }
             Spacer(minLength: 4)
             if note.pinned && !hover {
-                Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.white.opacity(0.4))
+                Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.white.opacity(0.4)).padding(.top, 3)
             }
-            if hover {
-                HStack(spacing: 1) {
-                    if note.kind == .todo || note.kind == .reminder {
-                        action(note.done ? "arrow.uturn.backward" : "checkmark", note.done ? "Not done" : "Done") { model.toggleDone(note) }
-                    }
-                    if let u = note.urls.first, let url = URL(string: u.hasPrefix("http") ? u : "https://" + u) {
-                        action("arrow.up.right.square", "Open") { NSWorkspace.shared.open(url) }
-                    }
-                    if note.secret {
-                        action(model.revealed.contains(note.id) ? "eye.slash" : "eye", "Show") {
-                            if model.revealed.contains(note.id) { model.revealed.remove(note.id) } else { model.revealed.insert(note.id) }
-                        }
-                    }
-                    action("doc.on.doc", note.secret ? "Copy password" : "Copy") { model.copy(note) }
-                    action(note.pinned ? "pin.slash" : "pin", note.pinned ? "Unpin" : "Pin") { model.togglePin(note) }
-                    action("trash", "Delete") { model.delete(note) }
-                }
-            }
+            if hover { actions }
         }
-        .padding(.horizontal, 7).padding(.vertical, 4)
+        .padding(.horizontal, 7).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(hover ? 0.07 : 0.025)))
+        .contentShape(Rectangle())
+        // Click a long note to read all of it; click again to fold it.
+        .onTapGesture { if isLong { withAnimation(.easeOut(duration: 0.2)) { model.toggleExpanded(note) } } }
         .onHover { hover = $0 }
         .contextMenu {
             Menu("Move to") {
@@ -378,6 +406,66 @@ struct NoteRow: View {
         .help(note.reasons.isEmpty ? note.kind.single : "\(note.kind.single): " + note.reasons.joined(separator: ", "))
     }
 
+    /// To-dos and reminders get a tick box; everything else shows its kind.
+    @ViewBuilder private var leading: some View {
+        if checkable && note.checklist == nil {
+            CheckCircle(on: note.done, tint: note.kind.tint, size: 14) { model.toggleDone(note) }
+                .help(note.done ? "Mark as not done" : "Mark as done")
+        } else {
+            Image(systemName: note.kind.symbol).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(note.kind.tint).frame(width: 16, height: 16)
+        }
+    }
+
+    private func checklist(_ list: (title: String?, items: [ChecklistItem])) -> some View {
+        let shown = expanded ? list.items : Array(list.items.prefix(Self.collapsedItems))
+        return VStack(alignment: .leading, spacing: 3) {
+            if let title = list.title {
+                Text(title).font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(note.done ? 0.45 : 0.92))
+                    .strikethrough(note.done, color: .white.opacity(0.5))
+                    .lineLimit(expanded ? nil : 1)
+            }
+            ForEach(shown) { item in
+                let on = note.checked.contains(item.line)
+                HStack(alignment: .top, spacing: 6) {
+                    CheckCircle(on: on, tint: note.kind.tint, size: 12) { model.toggleItem(note, line: item.line) }
+                        .padding(.top, 1)
+                    Text(item.text).font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(on ? 0.4 : 0.88))
+                        .strikethrough(on, color: .white.opacity(0.45))
+                        .lineLimit(expanded ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: expanded)
+                }
+            }
+            if !expanded && list.items.count > shown.count {
+                Text("\(list.items.count - shown.count) more…").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 1) {
+            if isLong {
+                action(expanded ? "chevron.up" : "chevron.down", expanded ? "Fold" : "Show all") {
+                    withAnimation(.easeOut(duration: 0.2)) { model.toggleExpanded(note) }
+                }
+            }
+            if let u = note.urls.first, let url = URL(string: u.hasPrefix("http") ? u : "https://" + u) {
+                action("arrow.up.right.square", "Open") { NSWorkspace.shared.open(url) }
+            }
+            if note.secret {
+                action(model.revealed.contains(note.id) ? "eye.slash" : "eye", "Show") {
+                    if model.revealed.contains(note.id) { model.revealed.remove(note.id) } else { model.revealed.insert(note.id) }
+                }
+            }
+            action("doc.on.doc", note.secret ? "Copy password" : "Copy") { model.copy(note) }
+            action(note.pinned ? "pin.slash" : "pin", note.pinned ? "Unpin" : "Pin") { model.togglePin(note) }
+            action("trash", "Delete") { model.delete(note) }
+        }
+    }
+
     private func action(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
@@ -385,6 +473,31 @@ struct NoteRow: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+/// A round tick box, like Reminders.
+struct CheckCircle: View {
+    let on: Bool
+    let tint: Color
+    var size: CGFloat = 14
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            ZStack {
+                Circle().strokeBorder(on ? tint : .white.opacity(0.45), lineWidth: 1.3)
+                if on {
+                    Circle().fill(tint)
+                    Image(systemName: "checkmark").font(.system(size: size * 0.55, weight: .heavy)).foregroundStyle(.black.opacity(0.8))
+                }
+            }
+            .frame(width: size, height: size)
+            .frame(width: 16, height: 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.12), value: on)
     }
 }
 
