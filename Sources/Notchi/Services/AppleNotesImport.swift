@@ -19,17 +19,27 @@ final class AppleNotesImporter: ObservableObject {
         var selected: Bool
     }
 
+    /// Something an earlier import brought in that no longer passes as a password (code, say).
+    struct Stale: Identifiable {
+        let id: String
+        let display: String
+        /// The original still holds a secret; maybe it was just grouped differently last time.
+        let stillSecret: Bool
+        var selected: Bool
+    }
+
     enum Phase: Equatable {
         case idle, reading
         case checking(Int, Int)
         case review
         case importing(Int, Int)
-        case done(imported: Int, failed: Int)
+        case done(imported: Int, removed: Int, failed: Int)
         case failed(String)
     }
 
     @Published private(set) var phase: Phase = .idle
     @Published var candidates: [Candidate] = []
+    @Published var stale: [Stale] = []
     @Published private(set) var scanned = 0
     @Published private(set) var locked = 0
 
@@ -37,9 +47,16 @@ final class AppleNotesImporter: ObservableObject {
     private let queue = DispatchQueue(label: "dev.notchi.apple-notes")
 
     var selectedCount: Int { candidates.filter(\.selected).count }
+    var removeCount: Int { stale.filter(\.selected).count }
+
+    /// Ids this importer makes are name-based (version 5); the app's own notes use random ones.
+    static func isImportID(_ id: String) -> Bool {
+        id.count == 36 && id[id.index(id.startIndex, offsetBy: 14)] == "5"
+    }
 
     func reset() {
         candidates = []
+        stale = []
         scanned = 0
         locked = 0
         phase = .idle
@@ -53,6 +70,7 @@ final class AppleNotesImporter: ObservableObject {
             return
         }
         candidates = []
+        stale = []
         phase = .reading
         queue.async { [weak self] in
             let result = Self.readAppleNotes()
@@ -77,37 +95,55 @@ final class AppleNotesImporter: ObservableObject {
             for text in await Self.credentials(in: note.text) {
                 let id = Self.stableID(note: note.id, text: text)
                 guard seen.insert(id).inserted else { continue }
-                let masked = await Backend.shared.checkSecret(text)?.redacted ?? Self.fallbackMask(text)
-                found.append(Candidate(id: id, text: text, masked: masked, source: note.name,
-                                       alreadyImported: false, selected: true))
+                // Check the exact text that will be saved, so the backend hides the same secret.
+                guard let check = await Backend.shared.checkSecret(text), check.hasSecret else { continue }
+                found.append(Candidate(id: id, text: text, masked: check.redacted ?? Self.fallbackMask(text),
+                                       source: note.name, alreadyImported: false, selected: true))
             }
         }
-        let existing = await existingIDs()
+        let existingNotes = await existingPasswords()
+        let existing = Set(existingNotes.map(\.id))
         candidates = found.map {
             Candidate(id: $0.id, text: $0.text, masked: $0.masked, source: $0.source,
                       alreadyImported: existing.contains($0.id), selected: !existing.contains($0.id))
         }
-        log.info("Scanned \(readable.count, privacy: .public) notes (\(self.locked, privacy: .public) locked), found \(found.count, privacy: .public) credentials")
+        let foundIDs = Set(found.map(\.id))
+        var old: [Stale] = []
+        for n in existingNotes where Self.isImportID(n.id) && !foundIDs.contains(n.id) {
+            let original = Backend.secret(of: n)?.text ?? n.text
+            if let check = await Backend.shared.checkSecret(original), check.hasSecret {
+                old.append(Stale(id: n.id, display: check.redacted ?? n.text, stillSecret: true, selected: false))
+            } else {
+                old.append(Stale(id: n.id, display: String(original.prefix(240)), stillSecret: false, selected: true))
+            }
+        }
+        stale = old
+        log.info("Scanned \(readable.count, privacy: .public) notes (\(self.locked, privacy: .public) locked), found \(found.count, privacy: .public) credentials, \(old.count, privacy: .public) stale imports")
         phase = .review
     }
 
-    private func existingIDs() async -> Set<String> {
+    private func existingPasswords() async -> [NoteItem] {
         await withCheckedContinuation { cont in
-            Backend.shared.loadNotes(category: .credential, query: "") { notes, _ in
-                cont.resume(returning: Set(notes.map(\.id)))
-            }
+            Backend.shared.loadNotes(category: .credential, query: "") { notes, _ in cont.resume(returning: notes) }
         }
     }
 
     // MARK: - Import
 
-    func importSelected() {
+    func apply() {
         let chosen = candidates.filter(\.selected)
-        guard !chosen.isEmpty else { return }
+        let remove = stale.filter(\.selected)
+        guard !chosen.isEmpty || !remove.isEmpty else { return }
         Task {
-            var imported = 0, failed = 0
+            var imported = 0, failed = 0, removed = 0
+            let total = chosen.count + remove.count
+            for (i, r) in remove.enumerated() {
+                phase = .importing(i + 1, total)
+                await withCheckedContinuation { cont in Backend.shared.deleteNote(r.id) { cont.resume() } }
+                removed += 1
+            }
             for (i, c) in chosen.enumerated() {
-                phase = .importing(i + 1, chosen.count)
+                phase = .importing(remove.count + i + 1, total)
                 let (note, _) = await Backend.shared.createNote(c.text, id: c.id)
                 guard let note else { failed += 1; continue }
                 if note.kind != .credential {
@@ -117,9 +153,10 @@ final class AppleNotesImporter: ObservableObject {
                 }
                 imported += 1
             }
-            log.info("Imported \(imported, privacy: .public) credentials from Apple Notes, \(failed, privacy: .public) failed")
+            log.info("Imported \(imported, privacy: .public), removed \(removed, privacy: .public), \(failed, privacy: .public) failed")
             candidates = []          // don't keep the originals in memory
-            phase = .done(imported: imported, failed: failed)
+            stale = []
+            phase = .done(imported: imported, removed: removed, failed: failed)
         }
     }
 
@@ -360,13 +397,13 @@ struct ImportView: View {
             review
         case .importing(let i, let n):
             ProgressView(value: Double(i), total: Double(max(n, 1))) {
-                Text("Saving \(i) of \(n) to your Keychain…")
+                Text("Updating \(i) of \(n)…")
             }
             .frame(maxWidth: 320).frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .done(let imported, let failed):
+        case .done(let imported, let removed, let failed):
             VStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(.green)
-                Text("Imported \(imported) \(imported == 1 ? "password" : "passwords")").font(.title3.weight(.semibold))
+                Text(doneTitle(imported, removed)).font(.title3.weight(.semibold))
                 if failed > 0 {
                     Text("\(failed) couldn't be saved. Check that the Java backend is running and try again.")
                         .foregroundStyle(.secondary)
@@ -389,7 +426,7 @@ struct ImportView: View {
 
     @ViewBuilder private var review: some View {
         let skipped = importer.locked > 0 ? " · \(importer.locked) locked \(importer.locked == 1 ? "note" : "notes") skipped" : ""
-        if importer.candidates.isEmpty {
+        if importer.candidates.isEmpty && importer.stale.isEmpty {
             VStack(spacing: 8) {
                 Text("No passwords found").font(.title3.weight(.semibold))
                 Text("Checked \(importer.scanned) \(importer.scanned == 1 ? "note" : "notes")\(skipped).")
@@ -406,33 +443,83 @@ struct ImportView: View {
                     Button("All") { setAll(true) }.buttonStyle(.link)
                     Button("None") { setAll(false) }.buttonStyle(.link)
                 }
-                List($importer.candidates) { $c in
-                    Toggle(isOn: $c.selected) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(c.masked).font(.system(.body, design: .monospaced)).lineLimit(3)
-                            HStack(spacing: 6) {
-                                Text("From “\(c.source)”").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                if c.alreadyImported {
-                                    Text("Already in Notchi").font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 6).padding(.vertical, 1)
-                                        .background(Capsule().fill(.quaternary))
-                                }
-                            }
-                        }
-                        .padding(.vertical, 3)
+                List {
+                    if !importer.candidates.isEmpty {
+                        Section("Found in Apple Notes") { found }
                     }
-                    .toggleStyle(.checkbox)
+                    if !importer.stale.isEmpty {
+                        Section {
+                            staleRows
+                        } header: {
+                            Text("From an earlier import, no longer look like passwords")
+                        } footer: {
+                            Text("Mostly lines of code an older version took for passwords. Ticked ones are removed from Notchi (Apple Notes isn't touched).")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .listStyle(.bordered(alternatesRowBackgrounds: true))
                 HStack {
                     Button("Cancel", action: close)
                     Spacer()
-                    Button("Import \(importer.selectedCount)") { importer.importSelected() }
+                    Button(applyTitle) { importer.apply() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(importer.selectedCount == 0)
+                        .disabled(importer.selectedCount == 0 && importer.removeCount == 0)
                 }
             }
+        }
+    }
+
+    private var applyTitle: String {
+        switch (importer.selectedCount, importer.removeCount) {
+        case (let n, 0): return "Import \(n)"
+        case (0, let m): return "Remove \(m)"
+        case (let n, let m): return "Import \(n), remove \(m)"
+        }
+    }
+
+    private func doneTitle(_ imported: Int, _ removed: Int) -> String {
+        var parts: [String] = []
+        if imported > 0 || removed == 0 { parts.append("Imported \(imported) \(imported == 1 ? "password" : "passwords")") }
+        if removed > 0 { parts.append("removed \(removed)") }
+        let s = parts.joined(separator: ", ")
+        return s.prefix(1).uppercased() + s.dropFirst()
+    }
+
+    private var staleRows: some View {
+        ForEach($importer.stale) { $o in
+            Toggle(isOn: $o.selected) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(o.display).font(.system(.body, design: .monospaced)).lineLimit(3)
+                    if o.stillSecret {
+                        Text("Still looks like a password: probably grouped differently above. Keep it unless it's a duplicate.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 3)
+            }
+            .toggleStyle(.checkbox)
+        }
+    }
+
+    private var found: some View {
+        ForEach($importer.candidates) { $c in
+            Toggle(isOn: $c.selected) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(c.masked).font(.system(.body, design: .monospaced)).lineLimit(3)
+                    HStack(spacing: 6) {
+                        Text("From “\(c.source)”").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if c.alreadyImported {
+                            Text("Already in Notchi").font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Capsule().fill(.quaternary))
+                        }
+                    }
+                }
+                .padding(.vertical, 3)
+            }
+            .toggleStyle(.checkbox)
         }
     }
 
