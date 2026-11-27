@@ -60,6 +60,21 @@ class NotesStoreTest {
     }
 
     @Test
+    @DisplayName("checklist ticks are saved per line, validated, and survive a restart")
+    void checklistTicks(@TempDir Path dir) {
+        Path file = dir.resolve("notes.json");
+        NotesStore s = new NotesStore(new NoteClassifier(), file, now::get);
+        NotesStore.Note n = s.create("Todo\n- buy milk\n- call Jay\n- book flights", 0);
+        assertEquals(List.of(), n.checked());
+        assertEquals(List.of(1, 3), s.update(n.id(), null, null, null, null, List.of(3, 1, 3)).checked());
+        assertEquals(List.of(1, 3), s.update(n.id(), true, null, null, null).checked());   // other edits keep ticks
+        assertThrows(IllegalArgumentException.class, () -> s.update(n.id(), null, null, null, null, List.of(4)));
+        assertThrows(IllegalArgumentException.class, () -> s.update(n.id(), null, null, null, null, List.of(-1)));
+        NotesStore reloaded = new NotesStore(new NoteClassifier(), file, now::get);
+        assertEquals(List.of(1, 3), reloaded.list(null, null, 10).get(0).checked());
+    }
+
+    @Test
     @DisplayName("a client-chosen id is kept (and a retry returns the same note); filing as Passwords hides it")
     void clientIdAndManualPassword() {
         NotesStore s = new NotesStore(new NoteClassifier(), null, now::get);

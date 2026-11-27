@@ -188,6 +188,10 @@ class ApiServerTest {
         String id = (String) note.body.get("id");
         assertEquals(true, call("PATCH", "/api/notes/" + id, "{\"pinned\":true}").body.get("pinned"));
         assertEquals(400, call("PATCH", "/api/notes/" + id, "{\"pinned\":\"yes\"}").status);
+        String list2 = (String) call("POST", "/api/notes", "{\"text\":\"Todo\\n- milk\\n- eggs\"}").body.get("id");
+        assertEquals(List.of(2L), call("PATCH", "/api/notes/" + list2, "{\"checked\":[2]}").body.get("checked"));
+        assertEquals(400, call("PATCH", "/api/notes/" + list2, "{\"checked\":[9]}").status);
+        assertEquals(400, call("PATCH", "/api/notes/" + list2, "{\"checked\":\"2\"}").status);
 
         assertEquals("added", call("POST", "/api/clipboard", "{\"text\":\"https://example.com/a\"}").body.get("status"));
         assertEquals("skipped-secret", call("POST", "/api/clipboard", "{\"text\":\"token: ghp_8f2KxQ1zP0aBcD9eF7gH3iJ5kL\"}").body.get("status"));

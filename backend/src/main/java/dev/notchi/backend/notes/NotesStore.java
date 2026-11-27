@@ -34,10 +34,12 @@ public final class NotesStore {
 
     public record Note(String id, String text, NoteClassifier.Category category, double confidence,
                        List<String> reasons, List<String> urls, Long dueAt, boolean done, boolean fired,
-                       boolean pinned, boolean secret, long created, long updated) {
+                       boolean pinned, boolean secret, List<Integer> checked, long created, long updated) {
 
-        Note with(boolean done, boolean fired, boolean pinned, NoteClassifier.Category category, long now) {
-            return new Note(id, text, category, confidence, reasons, urls, dueAt, done, fired, pinned, secret, created, now);
+        Note with(boolean done, boolean fired, boolean pinned, NoteClassifier.Category category,
+                  List<Integer> checked, long now) {
+            return new Note(id, text, category, confidence, reasons, urls, dueAt, done, fired, pinned, secret, checked,
+                    created, now);
         }
 
         public Map<String, Object> toJson() {
@@ -53,6 +55,8 @@ public final class NotesStore {
             m.put("fired", fired);
             m.put("pinned", pinned);
             m.put("secret", secret);
+            // Ticked lines of a checklist note (0-based line numbers of the text).
+            if (!checked.isEmpty()) m.put("checked", checked);
             m.put("created", created);
             m.put("updated", updated);
             return m;
@@ -101,7 +105,7 @@ public final class NotesStore {
         boolean secret = !r.secretSpans().isEmpty();
         Note n = new Note(id != null ? id : UUID.randomUUID().toString(), secret ? r.redact(clean) : clean, r.category(),
                 Math.round(r.confidence() * 100) / 100.0, r.reasons(), r.urls(), r.dueAt(),
-                false, false, false, secret, now, now);
+                false, false, false, secret, List.of(), now, now);
         notes.put(n.id(), n);
         changed();
         return n;
@@ -109,6 +113,15 @@ public final class NotesStore {
 
     /** Marks done / fired / pinned, or moves the note to another category (your call beats ours). */
     public synchronized Note update(String id, Boolean done, Boolean fired, Boolean pinned, String category) {
+        return update(id, done, fired, pinned, category, null);
+    }
+
+    /**
+     * As above, plus {@code checked}: the ticked lines of a checklist (0-based line numbers of
+     * the note's text). Replaces the previous set; null leaves it alone.
+     */
+    public synchronized Note update(String id, Boolean done, Boolean fired, Boolean pinned, String category,
+                                    List<Integer> checked) {
         Note n = notes.get(id);
         if (n == null) throw new NoSuchElementException("no note with id " + id);
         NoteClassifier.Category cat = n.category();
@@ -119,14 +132,22 @@ public final class NotesStore {
                 throw new IllegalArgumentException("unknown category '" + category + "'");
             }
         }
+        List<Integer> ticks = n.checked();
+        if (checked != null) {
+            int lines = (int) n.text().chars().filter(c -> c == '\n').count() + 1;
+            for (int i : checked) {
+                if (i < 0 || i >= lines) throw new IllegalArgumentException("line " + i + " is not in the note");
+            }
+            ticks = checked.stream().distinct().sorted().toList();
+        }
         Note u = n.with(done != null ? done : n.done(), fired != null ? fired : n.fired(),
-                pinned != null ? pinned : n.pinned(), cat, clock.getAsLong());
+                pinned != null ? pinned : n.pinned(), cat, ticks, clock.getAsLong());
         if (cat == NoteClassifier.Category.CREDENTIAL && !n.secret()) {
             // Filed as a password by hand: hide all of it (the app keeps the original in the Keychain).
             String t = n.text();
             u = new Note(u.id(), "Hidden note ••••••" + (t.length() >= 10 ? t.substring(t.length() - 2) : ""),
                     cat, u.confidence(), List.of("moved to Passwords by you"), List.of(), u.dueAt(), u.done(),
-                    u.fired(), u.pinned(), true, u.created(), u.updated());
+                    u.fired(), u.pinned(), true, List.of(), u.created(), u.updated());
         }
         notes.put(id, u);
         changed();
@@ -236,6 +257,7 @@ public final class NotesStore {
                             m.get("dueAt") instanceof Number d ? d.longValue() : null,
                             Boolean.TRUE.equals(m.get("done")), Boolean.TRUE.equals(m.get("fired")),
                             Boolean.TRUE.equals(m.get("pinned")), Boolean.TRUE.equals(m.get("secret")),
+                            ints(m.get("checked")),
                             ((Number) m.get("created")).longValue(), ((Number) m.get("updated")).longValue());
                     if (n.id() != null && n.text() != null) notes.put(n.id(), n);
                 } catch (RuntimeException skip) {
@@ -245,6 +267,11 @@ public final class NotesStore {
         } catch (IOException | Json.ParseException e) {
             System.err.println("[notchi-backend] couldn't read " + file + ": " + e.getMessage());
         }
+    }
+
+    private static List<Integer> ints(Object o) {
+        if (!(o instanceof List<?> l)) return List.of();
+        return l.stream().filter(x -> x instanceof Number).map(x -> ((Number) x).intValue()).toList();
     }
 
     private static List<String> strings(Object o) {

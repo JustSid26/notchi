@@ -108,7 +108,8 @@ public final class NotchiApi {
         s.route("GET", "/api/notes/due", r -> Map.of("notes", notes.due().stream().map(NotesStore.Note::toJson).toList()));
         s.route("PATCH", "/api/notes/{id}", r -> {
             Json.Fields f = r.fields();
-            return notes.update(r.param(0), bool(f, "done"), bool(f, "fired"), bool(f, "pinned"), f.optString("category")).toJson();
+            return notes.update(r.param(0), bool(f, "done"), bool(f, "fired"), bool(f, "pinned"), f.optString("category"),
+                    lines(f, "checked")).toJson();
         });
         s.route("DELETE", "/api/notes/{id}", r -> Map.of("removed", notes.delete(r.param(0))));
 
@@ -228,6 +229,22 @@ public final class NotchiApi {
     private static long whole(double v, String name) {
         if (v != Math.rint(v) || Math.abs(v) > 9e15) throw new IllegalArgumentException("'" + name + "' must be a whole number");
         return (long) v;
+    }
+
+    /** A list of line numbers ("checked": [1, 3]), or null when absent. */
+    private static List<Integer> lines(Json.Fields f, String k) {
+        if (!f.has(k)) return null;
+        if (!(f.raw(k) instanceof List<?> l) || l.size() > 1_000) {
+            throw new IllegalArgumentException("'" + k + "' must be a list of line numbers");
+        }
+        List<Integer> out = new ArrayList<>();
+        for (Object o : l) {
+            if (!(o instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue())) {
+                throw new IllegalArgumentException("'" + k + "' must be a list of line numbers");
+            }
+            out.add(n.intValue());
+        }
+        return out;
     }
 
     private static Boolean bool(Json.Fields f, String k) {
