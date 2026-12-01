@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pendingURLs: [URL] = []
     private var dockItems: [IslandDock: NSMenuItem] = [:]
     private var hoverItem: NSMenuItem?
+    private var edgeNotesItem: NSMenuItem?
+    private var notesItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = IslandController()
@@ -38,7 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(item("Open Island", #selector(openIsland), key: ""))
-        menu.addItem(item("Quick Notes", #selector(openNotes), key: ""))
+        let notes = item("Quick Notes", #selector(openNotes), key: "")
+        notesItem = notes
+        menu.addItem(notes)
 
         let position = NSMenuItem(title: "Island Position", action: nil, keyEquivalent: "")
         let sub = NSMenu()
@@ -54,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hover = item("Open on Hover", #selector(toggleHover), key: "")
         hoverItem = hover
         menu.addItem(hover)
+        let edge = item("Notes from Right Edge", #selector(toggleEdgeNotes), key: "")
+        edgeNotesItem = edge
+        menu.addItem(edge)
 
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
@@ -70,6 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         for (d, i) in dockItems { i.state = AppSettings.shared.dock == d ? .on : .off }
         hoverItem?.state = AppSettings.shared.openOnHover ? .on : .off
+        edgeNotesItem?.state = AppSettings.shared.edgeNotes ? .on : .off
+        // Show ⌘⌥← next to Quick Notes when that shortcut is on.
+        let shortcut = AppSettings.shared.notesShortcut && controller.sideNotes.openKeyFree
+        notesItem?.keyEquivalent = shortcut ? String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)) : ""
+        notesItem?.keyEquivalentModifierMask = shortcut ? [.command, .option] : []
     }
 
     @objc private func chooseDock(_ sender: NSMenuItem) {
@@ -78,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleHover() { AppSettings.shared.openOnHover.toggle() }
+    @objc private func toggleEdgeNotes() { AppSettings.shared.edgeNotes.toggle() }
     @objc private func openIsland() { controller.open(.programmatic) }
     @objc private func openNotes() { controller.sideNotes.show(.programmatic) }
     @objc private func openSettings() { controller.openSettings() }

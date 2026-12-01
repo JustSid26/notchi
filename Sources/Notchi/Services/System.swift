@@ -74,27 +74,54 @@ final class BatteryMonitor: ObservableObject {
 
 final class HotKey {
     static let shared = HotKey()
-    private var ref: EventHotKeyRef?
     private var handler: EventHandlerRef?
-    private var action: (() -> Void)?
+    private var refs: [UInt32: EventHotKeyRef] = [:]
+    private var actions: [UInt32: () -> Void] = [:]
     private(set) var label = "⌥Space"
 
-    func register(action: @escaping () -> Void) {
-        self.action = action
+    /// One Carbon handler for every Notchi hotkey; the hotkey's id says which one fired.
+    private func installHandler() {
+        guard handler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { HotKey.shared.action?() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            let id = hk.id
+            DispatchQueue.main.async {
+                // A hotkey that uses ⌘⌥ (⌘⌥←) must not also count as a ⌘⌥ tap when you let go.
+                ModifierChord.shared.spoil()
+                let action = HotKey.shared.actions[id]
+                action?()
+            }
             return noErr
         }, 1, &spec, nil, &handler)
+    }
 
-        let id = EventHotKeyID(signature: OSType(0x4E54_4348), id: 1) // 'NTCH'
-        var status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id,
-                                         GetApplicationEventTarget(), 0, &ref)
-        if status != noErr {
-            status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey | controlKey), id,
-                                         GetApplicationEventTarget(), 0, &ref)
-            label = status == noErr ? "⌃⌥Space" : "—"
-        }
+    /// ⌥Space (or ⌃⌥Space when something else has it) toggles the island.
+    func register(action: @escaping () -> Void) {
+        if bind(1, key: kVK_Space, modifiers: optionKey, action: action) { return }
+        label = bind(1, key: kVK_Space, modifiers: optionKey | controlKey, action: action) ? "⌃⌥Space" : "—"
+    }
+
+    /// Registers a system-wide hotkey under `id`, replacing whatever that id had. False when
+    /// another app already owns the combination.
+    @discardableResult
+    func bind(_ id: UInt32, key: Int, modifiers: Int, action: @escaping () -> Void) -> Bool {
+        installHandler()
+        unbind(id)
+        var ref: EventHotKeyRef?
+        let hk = EventHotKeyID(signature: OSType(0x4E54_4348), id: id) // 'NTCH'
+        guard RegisterEventHotKey(UInt32(key), UInt32(modifiers), hk, GetApplicationEventTarget(), 0, &ref) == noErr,
+              let ref else { return false }
+        refs[id] = ref
+        actions[id] = action
+        return true
+    }
+
+    func unbind(_ id: UInt32) {
+        if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+        actions[id] = nil
     }
 }
 

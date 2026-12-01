@@ -17,7 +17,8 @@ final class SettingsWindowController {
             w.contentView = NSHostingView(rootView: SettingsView(settings: controller.settings,
                                                                  claude: controller.claude,
                                                                  cat: controller.cat,
-                                                                 terminals: controller.terminals))
+                                                                 terminals: controller.terminals,
+                                                                 sideNotes: controller.sideNotes))
             w.center()
             window = w
         }
@@ -33,6 +34,7 @@ struct SettingsView: View {
     @ObservedObject var claude: ClaudeSession
     let cat: CatEngine
     @ObservedObject var terminals: TerminalTabs
+    @ObservedObject var sideNotes: SideNotesController
     @State private var keyDraft = ""
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var cliStatus: String?
@@ -42,6 +44,7 @@ struct SettingsView: View {
     @State private var cliInstalled = FileManager.default.fileExists(atPath: ClaudeHooks.cliPath)
     @State private var colorSetupRunning = false
     private var chordReady: Bool { ModifierChord.hasPermission }
+    private var notesKeyFree: Bool { sideNotes.openKeyFree }
     @State private var colorTick = 0
 
     private func setUpColors() {
@@ -216,6 +219,13 @@ struct SettingsView: View {
                 if !chordReady {
                     Text("⌘⌥ needs Input Monitoring: System Settings → Privacy & Security → Input Monitoring → turn on Notchi. ⌥Space works without it.")
                         .font(.caption).foregroundStyle(.orange)
+                }
+                Toggle("⌘⌥← opens Quick Notes, ⌘⌥→ puts them away", isOn: $settings.notesShortcut)
+                if settings.notesShortcut {
+                    Text(notesKeyFree
+                         ? "While this is on, ⌘⌥← opens Notes in every app (Safari and Chrome use it for the previous tab). ⌘⌥→ is only taken while Notes are open."
+                         : "Another app is already using ⌘⌥←, so it can't open Notes.")
+                        .font(.caption).foregroundStyle(notesKeyFree ? Color.secondary : Color.orange)
                 }
                 LabeledContent("Launch pinned apps", value: "⌘1 – ⌘9")
                 LabeledContent("Close", value: "Esc")

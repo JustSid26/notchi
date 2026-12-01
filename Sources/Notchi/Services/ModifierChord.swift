@@ -71,6 +71,9 @@ final class ModifierChord {
         return true
     }
 
+    /// The ⌘⌥ being held is part of a shortcut that just fired: don't treat letting go as a tap.
+    func spoil() { if armed { spoiled = true } }
+
     private func handle(_ type: CGEventType, _ event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:

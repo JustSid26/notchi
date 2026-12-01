@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
@@ -62,6 +63,30 @@ final class SideNotesController: ObservableObject {
         sp.contentView = glassHost
         surface = sp
 
+        // ⌘⌥← opens the drawer. ⌘⌥→ is only claimed while it's open, so the rest of the
+        // time it still reaches your apps (Safari and Chrome use it for the next tab).
+        settings.$notesShortcut.removeDuplicates()
+            .sink { [weak self] on in
+                guard let self else { return }
+                if on {
+                    self.openKeyFree = HotKey.shared.bind(Self.openKey, key: kVK_LeftArrow, modifiers: cmdKey | optionKey) {
+                        [weak self] in self?.show(.hotkey)
+                    }
+                    TerminalTabs.debugLog("notes: ⌘⌥← hotkey registered=\(self.openKeyFree)")
+                } else {
+                    HotKey.shared.unbind(Self.openKey)
+                    self.openKeyFree = true
+                }
+                self.syncCloseKey(open: self.isOpen, enabled: on)
+            }
+            .store(in: &bag)
+        $isOpen.removeDuplicates()
+            .sink { [weak self] open in
+                guard let self else { return }
+                self.syncCloseKey(open: open, enabled: self.settings.notesShortcut)
+            }
+            .store(in: &bag)
+
         NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: p)
             .sink { [weak self] _ in
                 guard let self, self.isOpen, !self.pinned else { return }
@@ -88,6 +113,22 @@ final class SideNotesController: ObservableObject {
             self.engaged = true
             return TextEditKeys.handle(e) ? nil : e
         } as Any)
+    }
+
+    // MARK: - Shortcut
+
+    private static let openKey: UInt32 = 2, closeKey: UInt32 = 3
+    /// False when another app already owns ⌘⌥←, so the shortcut can't work.
+    @Published private(set) var openKeyFree = true
+
+    private func syncCloseKey(open: Bool, enabled: Bool) {
+        if open && enabled {
+            HotKey.shared.bind(Self.closeKey, key: kVK_RightArrow, modifiers: cmdKey | optionKey) { [weak self] in
+                self?.hide()
+            }
+        } else {
+            HotKey.shared.unbind(Self.closeKey)
+        }
     }
 
     // MARK: - Edge tracking (called from the island's 60 fps tick)

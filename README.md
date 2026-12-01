@@ -60,10 +60,11 @@ Everything stays on your Mac. Screen time records only which app is in front, ne
 |---|---|
 | Open or close the island | hover the pet or the notch, tap **⌘⌥** (press and release together), or **⌥Space** |
 | Switch terminal tabs | **⌘↑** / **⌘↓** |
+| Open / put away Quick Notes | **⌘⌥←** / **⌘⌥→**, or push the cursor against the right edge |
 | Launch a pinned app | **⌘1 to ⌘9** |
 | Close | move away, click outside, or **Esc** |
 
-Don't want it opening every time the pointer brushes the notch? Turn off **Open on Hover** in the menu bar icon (or Settings → Shortcuts). Then only the shortcut, the menu bar item or `island open` opens it.
+Don't want it opening every time the pointer brushes the notch? Turn off **Open on Hover** in the menu bar icon (or Settings → Shortcuts). Then only the shortcut, the menu bar item or `island open` opens it. **Notes from Right Edge** does the same for the Notes drawer, leaving ⌘⌥← as the way in.
 
 The **⌘⌥** tap needs Input Monitoring permission, because macOS only lets apps see a modifier-only shortcut that way. Notchi asks for it the first time. If you'd rather not grant it, **⌥Space** always works (or **⌃⌥Space** if something else has taken it).
 
