@@ -220,6 +220,7 @@ final class AppSettings: ObservableObject {
         static let recordClipboard = "recordClipboard"
         static let trackScreenTime = "trackScreenTime"
         static let edgeNotes = "edgeNotes"
+        static let openOnHover = "openOnHover"
     }
 
     @Published var showCat: Bool { didSet { d.set(showCat, forKey: K.showCat) } }
@@ -236,6 +237,9 @@ final class AppSettings: ObservableObject {
     @Published var trackScreenTime: Bool { didSet { d.set(trackScreenTime, forKey: K.trackScreenTime) } }
     /// Slide the Notes drawer out when the cursor is pushed against the right screen edge.
     @Published var edgeNotes: Bool { didSet { d.set(edgeNotes, forKey: K.edgeNotes) } }
+    /// Open the island when the cursor reaches it (or the pet). Off: only the shortcut,
+    /// the menu bar item or the `island` command open it.
+    @Published var openOnHover: Bool { didSet { d.set(openOnHover, forKey: K.openOnHover) } }
     @Published var coat: CatCoat { didSet { d.set(coat.rawValue, forKey: K.coat) } }
     @Published var dogCoat: DogCoat { didSet { d.set(dogCoat.rawValue, forKey: K.dogCoat) } }
     @Published var birdCoat: BirdCoat { didSet { d.set(birdCoat.rawValue, forKey: K.birdCoat) } }
@@ -293,6 +297,7 @@ final class AppSettings: ObservableObject {
         recordClipboard = d.object(forKey: K.recordClipboard) as? Bool ?? true
         trackScreenTime = d.object(forKey: K.trackScreenTime) as? Bool ?? true
         edgeNotes = d.object(forKey: K.edgeNotes) as? Bool ?? true
+        openOnHover = d.object(forKey: K.openOnHover) as? Bool ?? true
         dogCoat = DogCoat(rawValue: d.string(forKey: K.dogCoat) ?? "") ?? .shiba
         birdCoat = BirdCoat(rawValue: d.string(forKey: K.birdCoat) ?? "") ?? .budgie
         walkRange = d.double(forKey: K.walkRange)

@@ -208,6 +208,11 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Toggle("Open when the pointer reaches the island", isOn: $settings.openOnHover)
+                if !settings.openOnHover {
+                    Text("Only ⌘⌥, \(HotKey.shared.label), the menu bar icon or `island open` will open it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if !chordReady {
                     Text("⌘⌥ needs Input Monitoring: System Settings → Privacy & Security → Input Monitoring → turn on Notchi. ⌥Space works without it.")
                         .font(.caption).foregroundStyle(.orange)

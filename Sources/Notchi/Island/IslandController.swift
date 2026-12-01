@@ -372,6 +372,12 @@ final class IslandController: ObservableObject {
     }
 
     private func trackClosed(_ mouse: CGPoint, _ catMouse: CGPoint, _ dt: Double) {
+        // "Open on hover" off: only the shortcut, the menu bar item or `island open` open it.
+        guard settings.openOnHover else {
+            hoverIslandTime = 0
+            hoverCatTime = 0
+            return
+        }
         if closedRect().contains(mouse) {
             hoverIslandTime += dt
             if hoverIslandTime > 0.12 { open(.hover) }

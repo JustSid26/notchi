@@ -63,6 +63,8 @@ Everything stays on your Mac. Screen time records only which app is in front, ne
 | Launch a pinned app | **⌘1 to ⌘9** |
 | Close | move away, click outside, or **Esc** |
 
+Don't want it opening every time the pointer brushes the notch? Turn off **Open on Hover** in the menu bar icon (or Settings → Shortcuts). Then only the shortcut, the menu bar item or `island open` opens it.
+
 The **⌘⌥** tap needs Input Monitoring permission, because macOS only lets apps see a modifier-only shortcut that way. Notchi asks for it the first time. If you'd rather not grant it, **⌥Space** always works (or **⌃⌥Space** if something else has taken it).
 
 ## Install

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var pendingURLs: [URL] = []
     private var dockItems: [IslandDock: NSMenuItem] = [:]
+    private var hoverItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         controller = IslandController()
@@ -50,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         position.submenu = sub
         menu.addItem(position)
+        let hover = item("Open on Hover", #selector(toggleHover), key: "")
+        hoverItem = hover
+        menu.addItem(hover)
 
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
@@ -65,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         for (d, i) in dockItems { i.state = AppSettings.shared.dock == d ? .on : .off }
+        hoverItem?.state = AppSettings.shared.openOnHover ? .on : .off
     }
 
     @objc private func chooseDock(_ sender: NSMenuItem) {
@@ -72,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppSettings.shared.dock = d
     }
 
+    @objc private func toggleHover() { AppSettings.shared.openOnHover.toggle() }
     @objc private func openIsland() { controller.open(.programmatic) }
     @objc private func openNotes() { controller.sideNotes.show(.programmatic) }
     @objc private func openSettings() { controller.openSettings() }
