@@ -12,6 +12,7 @@ final class SettingsWindowController {
                              styleMask: [.titled, .closable, .fullSizeContentView],
                              backing: .buffered, defer: false)
             w.title = "Notchi"
+            CapturePrivacy.apply(to: w)
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: SettingsView(settings: controller.settings,
@@ -133,6 +134,11 @@ struct SettingsView: View {
                         Text("Opaque").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Toggle("Hide Notchi from screen sharing and recordings", isOn: $settings.hideFromCapture)
+                Text(settings.hideFromCapture
+                     ? "People watching your Meet, Zoom or Teams share (and recordings or screenshots) don't see the island, the pet or Notes. You still do."
+                     : "Notchi shows up in screen shares, recordings and screenshots.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Blur the screen behind the open island", isOn: $settings.dimBehindIsland)
                 if settings.dimBehindIsland {
                     LabeledContent("Blur strength") {

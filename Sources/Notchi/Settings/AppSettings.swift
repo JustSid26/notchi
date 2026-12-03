@@ -222,6 +222,7 @@ final class AppSettings: ObservableObject {
         static let edgeNotes = "edgeNotes"
         static let openOnHover = "openOnHover"
         static let notesShortcut = "notesShortcut"
+        static let hideFromCapture = "hideFromCapture"
     }
 
     @Published var showCat: Bool { didSet { d.set(showCat, forKey: K.showCat) } }
@@ -243,6 +244,8 @@ final class AppSettings: ObservableObject {
     @Published var openOnHover: Bool { didSet { d.set(openOnHover, forKey: K.openOnHover) } }
     /// ⌘⌥← slides Quick Notes out, ⌘⌥→ puts them away.
     @Published var notesShortcut: Bool { didSet { d.set(notesShortcut, forKey: K.notesShortcut) } }
+    /// Keep Notchi out of screen sharing, recordings and screenshots. Only you see it.
+    @Published var hideFromCapture: Bool { didSet { d.set(hideFromCapture, forKey: K.hideFromCapture) } }
     @Published var coat: CatCoat { didSet { d.set(coat.rawValue, forKey: K.coat) } }
     @Published var dogCoat: DogCoat { didSet { d.set(dogCoat.rawValue, forKey: K.dogCoat) } }
     @Published var birdCoat: BirdCoat { didSet { d.set(birdCoat.rawValue, forKey: K.birdCoat) } }
@@ -302,6 +305,7 @@ final class AppSettings: ObservableObject {
         edgeNotes = d.object(forKey: K.edgeNotes) as? Bool ?? true
         openOnHover = d.object(forKey: K.openOnHover) as? Bool ?? true
         notesShortcut = d.object(forKey: K.notesShortcut) as? Bool ?? true
+        hideFromCapture = d.object(forKey: K.hideFromCapture) as? Bool ?? true
         dogCoat = DogCoat(rawValue: d.string(forKey: K.dogCoat) ?? "") ?? .shiba
         birdCoat = BirdCoat(rawValue: d.string(forKey: K.birdCoat) ?? "") ?? .budgie
         walkRange = d.double(forKey: K.walkRange)

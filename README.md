@@ -53,6 +53,7 @@ Everything stays on your Mac. Screen time records only which app is in front, ne
 - **Position:** in the notch at the top, or on the **left edge** of the screen, where the island turns tall and narrow and your pet climbs the wall.
 - **Themes:** Graphite, Midnight, Ocean, Forest, Lavender, Rose or Claude.
 - **Surface:** Solid, Frosted or **Liquid Glass** (macOS 26), with adjustable transparency and background blur.
+- **Hidden from screen sharing:** on by default, so people watching your Meet, Zoom or Teams share, or a recording, don't see the island, your pet or Notes. You still do. Switch it off (menu bar → Hide from Screen Sharing) when you want Notchi in a recording.
 
 ## Shortcuts
 

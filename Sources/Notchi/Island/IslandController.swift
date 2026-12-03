@@ -299,6 +299,9 @@ final class IslandController: ObservableObject {
         terminals.$tabs.map(\.count).removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
+        settings.$hideFromCapture.dropFirst().removeDuplicates()
+            .sink { CapturePrivacy.applyAll(hidden: $0) }
+            .store(in: &bag)
         // Any click inside the island means you're using it: keep it open when the cursor leaves.
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
             if let self, self.isOpen, e.window === self.panel { self.engaged = true }

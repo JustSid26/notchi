@@ -342,6 +342,7 @@ final class ImportWindowController {
                              styleMask: [.titled, .closable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "Import passwords from Apple Notes"
+            CapturePrivacy.apply(to: w)
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: ImportView(importer: importer) { [weak w] in w?.close() })
             w.center()

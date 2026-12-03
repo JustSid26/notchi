@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// Keeps Notchi's windows out of screen sharing, recordings and screenshots (Meet, Zoom,
+/// Teams, QuickTime, ⌘⇧5…) while "Hide from screen sharing" is on. They still show on your
+/// own screen; people watching your share see whatever is underneath instead.
+enum CapturePrivacy {
+    static func apply(to w: NSWindow, hidden: Bool = AppSettings.shared.hideFromCapture) {
+        w.sharingType = hidden ? .none : .readOnly
+    }
+
+    /// Every window Notchi has, including the menu bar icon.
+    static func applyAll(hidden: Bool = AppSettings.shared.hideFromCapture) {
+        for w in NSApp.windows { apply(to: w, hidden: hidden) }
+    }
+}
+
 /// A transparent, borderless panel that floats above the menu bar on every Space.
 final class NotchPanel: NSPanel {
     init(frame: NSRect) {
@@ -22,6 +36,7 @@ final class NotchPanel: NSPanel {
         ignoresMouseEvents = true
         acceptsMouseMovedEvents = true
         animationBehavior = .none
+        CapturePrivacy.apply(to: self)
     }
 
     override var canBecomeKey: Bool { true }
@@ -72,6 +87,7 @@ final class BackdropPanel: NSPanel {
         hidesOnDeactivate = false
         animationBehavior = .none
         alphaValue = 0
+        CapturePrivacy.apply(to: self)
 
         let root = NSView(frame: NSRect(origin: .zero, size: frame.size))
         root.autoresizingMask = [.width, .height]
@@ -133,6 +149,7 @@ final class SurfacePanel: NSPanel {
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         animationBehavior = .none
+        CapturePrivacy.apply(to: self)
     }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
