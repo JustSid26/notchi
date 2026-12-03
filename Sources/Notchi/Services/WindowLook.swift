@@ -1,10 +1,13 @@
 import AppKit
 import ScreenCaptureKit
 
-/// One picture of one window, taken only when you press the eye button in the Claude bar.
-/// It lives in memory until you send your question (or press ×); nothing is saved.
+/// One picture, taken only when you press the eye (a whole window) or the viewfinder (an area
+/// you drag out) in the Claude bar. It lives in memory until you send your question (or
+/// press ×); nothing is saved.
 struct WindowSnapshot: Identifiable {
+    enum Kind { case window, area }
     let id = UUID()
+    var kind: Kind = .window
     let appName: String
     let title: String
     let jpeg: Data
@@ -12,8 +15,14 @@ struct WindowSnapshot: Identifiable {
 
     /// What Claude is told about the picture.
     var caption: String {
-        title.isEmpty ? "my \(appName) window" : "my \(appName) window (“\(title)”)"
+        switch kind {
+        case .window: title.isEmpty ? "my \(appName) window" : "my \(appName) window (“\(title)”)"
+        case .area: "the part of my screen I selected (I was using \(appName))"
+        }
     }
+    /// The chip's label.
+    var label: String { kind == .area ? "Selection" : appName }
+    var symbol: String { kind == .area ? "viewfinder" : "eye" }
 }
 
 /// Looks at the window you were using. Needs macOS "Screen & System Audio Recording"
@@ -44,19 +53,62 @@ enum WindowLook {
 
     /// Captures `app`'s front window on its own, so the island (or anything else on top of it)
     /// isn't in the picture.
+    /// Throws `.noPermission` (and asks for it) unless Notchi may capture the screen.
+    static func ensurePermission() throws {
+        guard !hasPermission else { return }
+        // macOS shows its own prompt only the first time; after that, take you to the switch.
+        let asked = "askedScreenCapture"
+        if UserDefaults.standard.bool(forKey: asked) {
+            openPrivacySettings()
+        } else {
+            UserDefaults.standard.set(true, forKey: asked)
+            CGRequestScreenCaptureAccess()
+        }
+        throw Failure.noPermission
+    }
+
+    /// Lets you drag out an area of the screen with macOS's own crosshair (like ⌘⇧4).
+    /// Nil when you press Esc. The picture goes through a private temp file that's deleted
+    /// straight away.
+    static func captureArea(appName: String) async throws -> WindowSnapshot? {
+        try ensurePermission()
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("notchi-area-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        // -i interactive, -s drag a selection only, -x no shutter sound.
+        p.arguments = ["-i", "-s", "-x", "-t", "png", file.path]
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            p.terminationHandler = { _ in done.resume() }
+            do { try p.run() } catch { p.terminationHandler = nil; done.resume() }
+        }
+        guard let data = try? Data(contentsOf: file), !data.isEmpty,
+              let rep = NSBitmapImageRep(data: data), let image = rep.cgImage else { return nil }
+        var size = CGSize(width: image.width, height: image.height)
+        let shrink = min(1, maxSide / max(size.width, size.height))
+        size = CGSize(width: (size.width * shrink).rounded(), height: (size.height * shrink).rounded())
+        let scaled = shrink < 1 ? resized(image, to: size) ?? image : image
+        guard let jpeg = NSBitmapImageRep(cgImage: scaled)
+            .representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
+            throw Failure.failed("the picture couldn't be encoded")
+        }
+        return WindowSnapshot(kind: .area, appName: appName, title: "", jpeg: jpeg,
+                              thumbnail: NSImage(cgImage: scaled, size: size))
+    }
+
+    private static func resized(_ image: CGImage, to size: CGSize) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(origin: .zero, size: size))
+        return ctx.makeImage()
+    }
+
     static func capture(_ app: NSRunningApplication) async throws -> WindowSnapshot {
         let name = app.localizedName ?? "That app"
-        guard hasPermission else {
-            // macOS shows its own prompt only the first time; after that, take you to the switch.
-            let asked = "askedScreenCapture"
-            if UserDefaults.standard.bool(forKey: asked) {
-                openPrivacySettings()
-            } else {
-                UserDefaults.standard.set(true, forKey: asked)
-                CGRequestScreenCaptureAccess()
-            }
-            throw Failure.noPermission
-        }
+        try ensurePermission()
         guard let windowID = frontWindowID(of: app.processIdentifier) else { throw Failure.noWindow(name) }
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)

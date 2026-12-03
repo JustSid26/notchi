@@ -163,6 +163,28 @@ final class ClaudeSession: ObservableObject {
         }
     }
 
+    /// Drag out an area of the screen; `done(true)` once there's a picture waiting.
+    func lookAtArea(appName: String, done: @escaping (Bool) -> Void) {
+        guard !looking else { return done(false) }
+        looking = true
+        Task { @MainActor in
+            defer { self.looking = false }
+            do {
+                if let shot = try await WindowLook.captureArea(appName: appName) {
+                    self.attachment = shot
+                    TerminalTabs.debugLog("look: area ok, \(shot.jpeg.count) bytes, \(Int(shot.thumbnail.size.width))×\(Int(shot.thumbnail.size.height))")
+                    done(true)
+                } else {
+                    done(false)   // Esc
+                }
+            } catch {
+                TerminalTabs.debugLog("look: area failed: \(error)")
+                self.flash(error.localizedDescription)
+                done(false)
+            }
+        }
+    }
+
     func flash(_ message: String) {
         noticeWork?.cancel()
         notice = message

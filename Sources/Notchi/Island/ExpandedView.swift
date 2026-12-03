@@ -845,7 +845,9 @@ struct ClaudeBar: View {
 extension ClaudeBar {
     private var placeholder: String {
         if let tab = target { return "Message Claude in \(tab.displayName)…" }
-        if let shot = claude.attachment { return "Ask about \(shot.appName)… (or just press Return)" }
+        if let shot = claude.attachment {
+            return "Ask about \(shot.kind == .area ? "your selection" : shot.appName)… (or just press Return)"
+        }
         return "Ask Claude anything…"
     }
 
@@ -857,7 +859,7 @@ extension ClaudeBar {
                     .resizable().aspectRatio(contentMode: .fill)
                     .frame(width: 26, height: 17)
                     .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                Text(shot.appName).lineLimit(1).frame(maxWidth: 90)
+                Text(shot.label).lineLimit(1).frame(maxWidth: 90)
                 Button { claude.attachment = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold))
                 }
@@ -873,15 +875,25 @@ extension ClaudeBar {
         } else if claude.looking {
             ProgressView().controlSize(.mini).frame(width: 18)
         } else {
-            Button { c.lookAtWindow() } label: {
-                Image(systemName: "eye").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
+            HStack(spacing: 2) {
+                Button { c.lookAtArea() } label: {
+                    Image(systemName: "viewfinder").font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Select part of the screen for Claude: drag a box around it (Esc cancels)")
+                Button { c.lookAtWindow() } label: {
+                    Image(systemName: "eye").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(c.lastUserApp.map { "Let Claude see your whole \($0.localizedName ?? "app") window (one picture, for your next question)" }
+                      ?? "Let Claude see the window you're using")
             }
-            .buttonStyle(.plain)
-            .help(c.lastUserApp.map { "Let Claude see your \($0.localizedName ?? "app") window (one picture, for your next question)" }
-                  ?? "Let Claude see the window you're using")
         }
     }
 }
@@ -898,7 +910,7 @@ struct AnswerPanel: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 5) {
                                     if let shot = t.snapshot {
-                                        Label(shot.appName, systemImage: "eye")
+                                        Label(shot.label, systemImage: shot.symbol)
                                             .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                                             .background(Capsule().fill(Color.islandAccent.opacity(0.2)))

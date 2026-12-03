@@ -523,6 +523,25 @@ final class IslandController: ObservableObject {
         claude.look(at: app)
     }
 
+    /// The viewfinder button: the island gets out of the way, you drag a box around the part
+    /// you mean, and it comes back with that picture waiting and the cursor in the bar.
+    func lookAtArea() {
+        engaged = true
+        do { try WindowLook.ensurePermission() } catch {
+            claude.flash(error.localizedDescription)
+            return
+        }
+        let app = lastUserApp?.localizedName ?? "my Mac"
+        close()
+        // Let the island finish tucking away before the crosshair appears.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.claude.lookAtArea(appName: app) { [weak self] _ in
+                // Back either way, so Esc returns you to where you were.
+                self?.open(.programmatic)
+            }
+        }
+    }
+
     private func focusClaude() {
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
