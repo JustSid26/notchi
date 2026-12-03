@@ -88,19 +88,30 @@ enum WindowLook {
         }
     }
 
-    /// The app's front-most ordinary window. The window list is ordered front to back.
+    /// The app's front-most real window. The window list is ordered front to back.
     private static func frontWindowID(of pid: pid_t) -> CGWindowID? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return pickWindow(in: list, pid: pid)
+    }
+
+    /// Browsers keep extra windows in front of the page: in full screen Chrome, Brave, Edge
+    /// and Arc draw the tab strip and address bar as a separate 117 pt tall window, and
+    /// popups and hover cards are windows too. So skip anything see-through or bar-shaped,
+    /// and prefer a window with a title (the page window carries the page's title).
+    static func pickWindow(in list: [[String: Any]], pid: pid_t) -> CGWindowID? {
+        var untitled: CGWindowID?
         for w in list {
             guard (w[kCGWindowOwnerPID as String] as? pid_t) == pid,
                   (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.5,
                   let b = w[kCGWindowBounds as String] as? [String: Any],
                   let width = b["Width"] as? CGFloat, let height = b["Height"] as? CGFloat,
-                  width >= 120, height >= 80,
+                  width >= 200, height >= 150,
                   let id = w[kCGWindowNumber as String] as? CGWindowID else { continue }
-            return id
+            if let name = w[kCGWindowName as String] as? String, !name.isEmpty { return id }
+            if untitled == nil { untitled = id }
         }
-        return nil
+        return untitled
     }
 }

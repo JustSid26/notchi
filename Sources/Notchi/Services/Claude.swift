@@ -153,8 +153,11 @@ final class ClaudeSession: ObservableObject {
         Task { @MainActor in
             defer { self.looking = false }
             do {
-                self.attachment = try await WindowLook.capture(app)
+                let shot = try await WindowLook.capture(app)
+                self.attachment = shot
+                TerminalTabs.debugLog("look: \(shot.appName) ok, \(shot.jpeg.count) bytes, \(Int(shot.thumbnail.size.width))×\(Int(shot.thumbnail.size.height))")
             } catch {
+                TerminalTabs.debugLog("look: \(app.localizedName ?? "?") failed: \(error)")
                 self.flash(error.localizedDescription)
             }
         }
