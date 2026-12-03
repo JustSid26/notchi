@@ -67,43 +67,45 @@ enum WindowLook {
         throw Failure.noPermission
     }
 
-    /// Lets you drag out an area of the screen with macOS's own crosshair (like ⌘⇧4).
-    /// Nil when you press Esc. The picture goes through a private temp file that's deleted
-    /// straight away.
-    static func captureArea(appName: String) async throws -> WindowSnapshot? {
+    /// A picture of `rect` (screen coordinates, bottom-left origin) on `screen`, taken
+    /// straight from the display with every window of `pid` (Notchi) left out. No temp file.
+    static func captureRect(_ rect: CGRect, on screen: NSScreen, appName: String,
+                            excludingPID pid: pid_t = ProcessInfo.processInfo.processIdentifier) async throws -> WindowSnapshot {
         try ensurePermission()
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("notchi-area-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        // -i interactive, -s drag a selection only, -x no shutter sound.
-        p.arguments = ["-i", "-s", "-x", "-t", "png", file.path]
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            p.terminationHandler = { _ in done.resume() }
-            do { try p.run() } catch { p.terminationHandler = nil; done.resume() }
+        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        else { throw Failure.failed("couldn't tell which display that was") }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+                throw Failure.failed("that display isn't available")
+            }
+            let mine = content.applications.filter { $0.processID == pid }
+            let filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+            // ScreenCaptureKit measures from the display's top-left corner, AppKit from the bottom-left.
+            let local = CGRect(x: rect.minX - screen.frame.minX, y: screen.frame.maxY - rect.maxY,
+                               width: rect.width, height: rect.height)
+            let scale = CGFloat(filter.pointPixelScale)
+            var size = CGSize(width: rect.width * scale, height: rect.height * scale)
+            let shrink = min(1, maxSide / max(size.width, size.height))
+            size = CGSize(width: (size.width * shrink).rounded(), height: (size.height * shrink).rounded())
+            let cfg = SCStreamConfiguration()
+            cfg.sourceRect = local
+            cfg.width = Int(size.width)
+            cfg.height = Int(size.height)
+            cfg.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+            guard let jpeg = NSBitmapImageRep(cgImage: image)
+                .representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
+                throw Failure.failed("the picture couldn't be encoded")
+            }
+            return WindowSnapshot(kind: .area, appName: appName, title: "", jpeg: jpeg,
+                                  thumbnail: NSImage(cgImage: image, size: size))
+        } catch let f as Failure {
+            throw f
+        } catch {
+            if !hasPermission { throw Failure.noPermission }
+            throw Failure.failed(error.localizedDescription)
         }
-        guard let data = try? Data(contentsOf: file), !data.isEmpty,
-              let rep = NSBitmapImageRep(data: data), let image = rep.cgImage else { return nil }
-        var size = CGSize(width: image.width, height: image.height)
-        let shrink = min(1, maxSide / max(size.width, size.height))
-        size = CGSize(width: (size.width * shrink).rounded(), height: (size.height * shrink).rounded())
-        let scaled = shrink < 1 ? resized(image, to: size) ?? image : image
-        guard let jpeg = NSBitmapImageRep(cgImage: scaled)
-            .representation(using: .jpeg, properties: [.compressionFactor: 0.85]) else {
-            throw Failure.failed("the picture couldn't be encoded")
-        }
-        return WindowSnapshot(kind: .area, appName: appName, title: "", jpeg: jpeg,
-                              thumbnail: NSImage(cgImage: scaled, size: size))
-    }
-
-    private static func resized(_ image: CGImage, to size: CGSize) -> CGImage? {
-        guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
-                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.interpolationQuality = .high
-        ctx.draw(image, in: CGRect(origin: .zero, size: size))
-        return ctx.makeImage()
     }
 
     static func capture(_ app: NSRunningApplication) async throws -> WindowSnapshot {

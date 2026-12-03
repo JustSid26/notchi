@@ -387,7 +387,8 @@ final class IslandController: ObservableObject {
 
     private func trackClosed(_ mouse: CGPoint, _ catMouse: CGPoint, _ dt: Double) {
         // "Open on hover" off: only the shortcut, the menu bar item or `island open` open it.
-        guard settings.openOnHover else {
+        // Nor while you're dragging out an area for Claude (the cursor may cross the notch).
+        guard settings.openOnHover, !AreaSelector.shared.isActive else {
             hoverIslandTime = 0
             hoverCatTime = 0
             return
@@ -525,7 +526,8 @@ final class IslandController: ObservableObject {
     }
 
     /// The viewfinder button: the island gets out of the way, you drag a box around the part
-    /// you mean, and it comes back with that picture waiting and the cursor in the bar.
+    /// you mean (Notchi's own selector, hidden from screen shares), and it comes back with
+    /// that picture waiting and the cursor in the bar.
     func lookAtArea() {
         engaged = true
         do { try WindowLook.ensurePermission() } catch {
@@ -535,10 +537,14 @@ final class IslandController: ObservableObject {
         let app = lastUserApp?.localizedName ?? "my Mac"
         close()
         // Let the island finish tucking away before the crosshair appears.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.claude.lookAtArea(appName: app) { [weak self] _ in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            AreaSelector.shared.begin { [weak self] rect, screen in
+                guard let self else { return }
                 // Back either way, so Esc returns you to where you were.
-                self?.open(.programmatic)
+                guard let rect else { return self.open(.programmatic) }
+                self.claude.lookAtArea(rect, on: screen, appName: app) { [weak self] _ in
+                    self?.open(.programmatic)
+                }
             }
         }
     }

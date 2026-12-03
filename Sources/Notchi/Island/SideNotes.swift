@@ -136,7 +136,7 @@ final class SideNotesController: ObservableObject {
     func track(_ m: NSPoint, dt: Double) {
         defer { lastMouse = m }
         if isOpen { return trackOpen(m, dt) }
-        guard settings.edgeNotes, let screen = edgeScreen(m) else {
+        guard settings.edgeNotes, !AreaSelector.shared.isActive, let screen = edgeScreen(m) else {
             edgeTime = 0
             if !atEdge(m) { armed = true }
             return
