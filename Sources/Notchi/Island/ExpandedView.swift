@@ -902,11 +902,24 @@ extension ClaudeBar {
 struct AnswerPanel: View {
     @ObservedObject var claude: ClaudeSession
 
+    private func showLatest(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard let id = claude.turns.last?.id else { return }
+        // After this layout pass, so the turn has a position to scroll to.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            if animated {
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
+            } else {
+                proxy.scrollTo(id, anchor: .top)
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    // Not lazy: a chat is a handful of turns, and scrollTo needs them laid out.
+                    VStack(alignment: .leading, spacing: 12) {
                         ForEach(claude.turns) { t in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 5) {
@@ -926,12 +939,15 @@ struct AnswerPanel: View {
                                     AnswerText(text: t.answer, failed: t.failed)
                                 }
                             }
+                            .id(t.id)
                         }
-                        Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding(12)
                 }
-                .onChange(of: claude.turns.last?.answer) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                // Open on your latest question and the start of its answer (not the first chat, and
+                // not the end of a long answer): when the island opens and when you ask again.
+                .onAppear { showLatest(proxy, animated: false) }
+                .onChange(of: claude.turns.count) { _, _ in showLatest(proxy, animated: true) }
             }
             HStack(spacing: 14) {
                 Button {
