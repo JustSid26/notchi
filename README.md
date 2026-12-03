@@ -163,7 +163,7 @@ SIGN_ID="Notchi Self-Signed" ./scripts/build-app.sh
 Pushing a `v*` tag builds a universal DMG on GitHub Actions and attaches it to a GitHub Release. That's the file the **Download for Mac** button points at. To keep the signature stable between releases, export your certificate as a `.p12` file and add two repo secrets: `SIGNING_CERT_P12` (the file, base64-encoded) and `SIGNING_CERT_PASSWORD`.
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 ## Project layout
