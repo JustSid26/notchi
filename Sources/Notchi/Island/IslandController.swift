@@ -85,6 +85,7 @@ final class IslandController: ObservableObject {
     var headerHeight: CGFloat { dock == .notch ? geometry.notchHeight : Metrics.edgeHeaderHeight }
     var expandedHeight: CGFloat {
         Metrics.expandedHeight(dock, header: headerHeight, answer: claude.hasAnswer && page == .home,
+                               code: claude.hasCode,
                                terminals: hasTerminals, terminalCount: terminals.tabs.count,
                                transcript: showsTranscript && page == .home, page: isOpen ? page : .home)
     }

@@ -99,7 +99,7 @@ struct ExpandedView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             } else if page == .home, claude.hasAnswer {
                 AnswerPanel(claude: claude)
-                    .frame(height: Metrics.answerHeight)
+                    .frame(height: Metrics.answerHeight(code: claude.hasCode, dock: settings.dock))
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -116,6 +116,7 @@ struct ExpandedView: View {
             }
         }
         .animation(c.spring, value: claude.hasAnswer)
+        .animation(c.spring, value: claude.hasCode)
         .animation(c.spring, value: c.page)
         .animation(c.spring, value: terminals.selectedID)
         .animation(c.spring, value: terminals.tabs.count)
@@ -922,11 +923,7 @@ struct AnswerPanel: View {
                                 if t.answer.isEmpty && claude.isStreaming {
                                     TypingDots()
                                 } else {
-                                    Text(markdown(t.answer))
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(t.failed ? Color(hex: 0xFFB3A8) : .white.opacity(0.92))
-                                        .textSelection(.enabled)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    AnswerText(text: t.answer, failed: t.failed)
                                 }
                             }
                         }
@@ -952,10 +949,122 @@ struct AnswerPanel: View {
         }
         .background(CardBackground())
     }
+}
 
-    private func markdown(_ s: String) -> AttributedString {
+/// Claude's answer: prose with inline markdown (bold, `code`, links), and fenced code blocks
+/// as real code: monospaced, indentation kept, with their own Copy button. (Inline-only
+/// markdown reads a ``` block as one code span and folds its lines into a single line.)
+struct AnswerText: View {
+    let text: String
+    var failed = false
+
+    enum Segment { case prose(String), code(language: String, code: String) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(Self.segments(text).enumerated()), id: \.offset) { _, seg in
+                switch seg {
+                case .prose(let s):
+                    Text(Self.markdown(s))
+                        .font(.system(size: 13))
+                        .foregroundStyle(failed ? Color(hex: 0xFFB3A8) : .white.opacity(0.92))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .code(let language, let code):
+                    CodeBlock(language: language, code: code)
+                }
+            }
+        }
+    }
+
+    static func markdown(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(s)
+    }
+
+    /// Splits on ``` fences. A fence still open at the end (the answer is streaming) is code.
+    static func segments(_ s: String) -> [Segment] {
+        var out: [Segment] = []
+        var prose: [Substring] = [], code: [Substring] = []
+        var language = "", indent = 0, inCode = false
+
+        func flushProse() {
+            let p = prose.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !p.trimmingCharacters(in: .whitespaces).isEmpty { out.append(.prose(p)) }
+            prose = []
+        }
+        func flushCode() {
+            out.append(.code(language: language, code: code.joined(separator: "\n")))
+            code = []
+        }
+
+        for line in s.split(separator: "\n", omittingEmptySubsequences: false) {
+            let lead = line.prefix { $0 == " " }.count
+            let t = line.dropFirst(lead)
+            if t.hasPrefix("```") {
+                if inCode {
+                    flushCode()
+                    inCode = false
+                } else {
+                    flushProse()
+                    language = t.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                    indent = lead
+                    inCode = true
+                }
+                continue
+            }
+            if inCode {
+                // Code inside a list item is indented as much as its fence: take that off.
+                let strip = min(indent, line.prefix { $0 == " " }.count)
+                code.append(line.dropFirst(strip))
+            } else {
+                prose.append(line)
+            }
+        }
+        if inCode { flushCode() } else { flushProse() }
+        return out
+    }
+}
+
+struct CodeBlock: View {
+    let language: String
+    let code: String
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(language.isEmpty ? "code" : language)
+                    .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.45))
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code, forType: .string)
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(copied ? Color(hex: 0x4CD97B) : .white.opacity(0.6))
+                .help("Copy this code")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color.white.opacity(0.05))
+            ScrollView(.horizontal) {
+                Text(code)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(10)
+            }
+        }
+        .background(Color.black.opacity(0.35))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.08)))
     }
 }
 

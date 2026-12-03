@@ -60,7 +60,10 @@ enum Metrics {
     static let topCatPanelSize = CGSize(width: 680, height: 140)
     /// Left-edge cat world: a strip along the left of the screen, full height.
     static let leftCatWorldWidth: CGFloat = 300
-    static let answerHeight: CGFloat = 200
+    /// Taller once an answer has code in it, so a snippet fits without much scrolling.
+    static func answerHeight(code: Bool, dock: IslandDock = .notch) -> CGFloat {
+        code ? (dock == .notch ? 330 : 270) : 200
+    }
     static let edgeHeaderHeight: CGFloat = 34
 
     static func wing(_ g: NotchGeometry) -> CGFloat { g.notchHeight + 8 }
@@ -68,7 +71,7 @@ enum Metrics {
     /// Portrait terminals grid: 2 columns, grows a row per 2 tabs (up to 5 rows for 10 tabs).
     static func terminalGridHeight(_ count: Int) -> CGFloat { 32 + CGFloat((max(count, 1) + 1) / 2) * 29 }
 
-    static func expandedHeight(_ dock: IslandDock, header: CGFloat, answer: Bool, terminals: Bool = false,
+    static func expandedHeight(_ dock: IslandDock, header: CGFloat, answer: Bool, code: Bool = false, terminals: Bool = false,
                                terminalCount: Int = 0, transcript: Bool = false, page: IslandPage = .home) -> CGFloat {
         let body: CGFloat = dock == .notch
             // 10 + page (now playing 84 + 10 + apps 56) + 10 + claude 38 + bottom 14 (the rail sits beside these)
@@ -79,7 +82,7 @@ enum Metrics {
             // (+ terminals grid + 10)
             : 440 + (terminals ? terminalGridHeight(terminalCount) + 10 : 0)
         // The conversation panel replaces the answer panel while a tab is selected.
-        let below: CGFloat = transcript ? transcriptHeight(dock) + 10 : (answer ? answerHeight + 10 : 0)
+        let below: CGFloat = transcript ? transcriptHeight(dock) + 10 : (answer ? answerHeight(code: code, dock: dock) + 10 : 0)
         return header + body + below
     }
 }

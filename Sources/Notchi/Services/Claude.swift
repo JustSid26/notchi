@@ -70,6 +70,8 @@ final class ClaudeSession: ObservableObject {
     private var noticeWork: DispatchWorkItem?
 
     var hasAnswer: Bool { !turns.isEmpty }
+    /// Some answer has a code block: the answer panel grows to fit it.
+    var hasCode: Bool { turns.contains { $0.answer.contains("```") } }
 
     private let settings = AppSettings.shared
     private static let keyAccount = "anthropic-api-key"
@@ -80,7 +82,10 @@ final class ClaudeSession: ObservableObject {
 
     private let systemPrompt = """
     You are Claude, answering inside Notchi — a small panel that drops down from the Mac's notch. \
-    Keep answers short and skimmable: a few sentences or a compact list. Avoid big headings and tables.
+    Keep answers short and skimmable: a few sentences or a compact list. Avoid big headings and tables. \
+    When the answer is code, give complete, properly indented code the user can copy and paste as is, \
+    in a fenced code block tagged with its language (```java … ```), one block per file. Keep any \
+    explanation to a line or two outside the block, and never squeeze code onto one line.
     """
 
     init() {
