@@ -28,6 +28,7 @@ A Siamese cat wanders beside your notch. It sits, stretches, dozes, waves when i
 - **Live:** a scrollable queue of builds, deploys, timers, Claude Code runs, charging status and anything you push from the terminal. Whatever needs you comes first.
 - **Pinned apps:** click to launch, or press **⌘1 to ⌘9** while the island is open. Drag apps in, or press **+**.
 - **Ask Claude:** answers stream right in the notch, using your Anthropic API key or your local Claude Code install.
+- **Show Claude a window:** press the **eye** in the Claude bar and Notchi takes one picture of the window you were just using (a page, a doc, an error). It waits as a chip you can remove with ×, then goes with your next question, or press Return to ask "what's on this screen?". Nothing is captured until you press the eye, nothing is saved, and macOS asks for Screen Recording permission the first time.
 - **Terminal tabs:** pin up to 10 iTerm2 tabs, with their real names and colours, and watch what Claude Code is doing in each one.
 
 ## Notes, Clipboard and Activity

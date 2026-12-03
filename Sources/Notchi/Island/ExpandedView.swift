@@ -753,16 +753,16 @@ struct ClaudeBar: View {
                 .foregroundStyle(Color.islandAccent)
                 .symbolEffect(.pulse, isActive: claude.isStreaming)
                 .contentTransition(.symbolEffect(.replace))
-            if let flash = terminals.sentFlash {
+            if let flash = terminals.sentFlash ?? claude.notice {
                 Text(flash)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(hex: 0x4CD97B))
-                    .lineLimit(1)
+                    .foregroundStyle(terminals.sentFlash != nil ? Color(hex: 0x4CD97B) : Color(hex: 0xFFC56B))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             } else {
-                TextField(target.map { "Message Claude in \($0.displayName)…" } ?? "Ask Claude anything…",
-                          text: $claude.input)
+                TextField(placeholder, text: $claude.input)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($focused)
@@ -794,6 +794,7 @@ struct ClaudeBar: View {
                 }
                 .buttonStyle(.plain)
             } else {
+                lookControl
                 Text(claude.providerLabel)
                     .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 6).padding(.vertical, 3)
@@ -801,13 +802,16 @@ struct ClaudeBar: View {
                     .foregroundStyle(.white.opacity(0.5))
                 Button { submit() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 19))
-                        .foregroundStyle(claude.input.isEmpty ? Color.white.opacity(0.25) : Color.islandAccent)
+                        .foregroundStyle(claude.input.isEmpty && claude.attachment == nil
+                                         ? Color.white.opacity(0.25) : Color.islandAccent)
                 }
                 .buttonStyle(.plain)
-                .disabled(claude.input.isEmpty)
+                .disabled(claude.input.isEmpty && claude.attachment == nil)
             }
         }
         .animation(.easeOut(duration: 0.2), value: terminals.sentFlash)
+        .animation(.easeOut(duration: 0.2), value: claude.notice)
+        .animation(.easeOut(duration: 0.2), value: claude.attachment?.id)
         .onChange(of: terminals.selectedID) { _, id in
             if id != nil {
                 focused = true
@@ -838,6 +842,50 @@ struct ClaudeBar: View {
     }
 }
 
+extension ClaudeBar {
+    private var placeholder: String {
+        if let tab = target { return "Message Claude in \(tab.displayName)…" }
+        if let shot = claude.attachment { return "Ask about \(shot.appName)… (or just press Return)" }
+        return "Ask Claude anything…"
+    }
+
+    /// The eye button, or the picture it took. Claude only ever sees a window you pressed it for.
+    @ViewBuilder var lookControl: some View {
+        if let shot = claude.attachment {
+            HStack(spacing: 5) {
+                Image(nsImage: shot.thumbnail)
+                    .resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: 26, height: 17)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                Text(shot.appName).lineLimit(1).frame(maxWidth: 90)
+                Button { claude.attachment = nil } label: {
+                    Image(systemName: "xmark").font(.system(size: 7.5, weight: .bold))
+                }
+                .buttonStyle(.plain)
+                .help("Don't send this picture")
+            }
+            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+            .padding(.leading, 3).padding(.trailing, 7).padding(.vertical, 2)
+            .background(Capsule().fill(Color.islandAccent.opacity(0.25)))
+            .foregroundStyle(.white.opacity(0.85))
+            .help("Claude will see this picture of \(shot.caption.replacingOccurrences(of: "my ", with: "your ")) with your next question")
+            .transition(.scale.combined(with: .opacity))
+        } else if claude.looking {
+            ProgressView().controlSize(.mini).frame(width: 18)
+        } else {
+            Button { c.lookAtWindow() } label: {
+                Image(systemName: "eye").font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(c.lastUserApp.map { "Let Claude see your \($0.localizedName ?? "app") window (one picture, for your next question)" }
+                  ?? "Let Claude see the window you're using")
+        }
+    }
+}
+
 struct AnswerPanel: View {
     @ObservedObject var claude: ClaudeSession
 
@@ -848,8 +896,17 @@ struct AnswerPanel: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(claude.turns) { t in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(t.question).font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                HStack(spacing: 5) {
+                                    if let shot = t.snapshot {
+                                        Label(shot.appName, systemImage: "eye")
+                                            .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                            .padding(.horizontal, 6).padding(.vertical, 1.5)
+                                            .background(Capsule().fill(Color.islandAccent.opacity(0.2)))
+                                            .foregroundStyle(.white.opacity(0.7))
+                                    }
+                                    Text(t.question).font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.45))
+                                }
                                 if t.answer.isEmpty && claude.isStreaming {
                                     TypingDots()
                                 } else {

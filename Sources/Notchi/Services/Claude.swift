@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Security
 
@@ -52,6 +53,8 @@ final class ClaudeSession: ObservableObject {
         var question: String
         var answer: String = ""
         var failed = false
+        /// A window you let Claude see with this question.
+        var snapshot: WindowSnapshot? = nil
     }
 
     @Published var input = ""
@@ -59,6 +62,12 @@ final class ClaudeSession: ObservableObject {
     @Published private(set) var isStreaming = false
     @Published private(set) var hasAPIKey: Bool
     @Published private(set) var claudeCodePath: String?
+    /// The window picture waiting to go with your next question (shown as a chip; × drops it).
+    @Published var attachment: WindowSnapshot?
+    @Published private(set) var looking = false
+    /// A short message shown in the bar for a few seconds (e.g. permission needed).
+    @Published private(set) var notice: String?
+    private var noticeWork: DispatchWorkItem?
 
     var hasAnswer: Bool { !turns.isEmpty }
 
@@ -125,15 +134,43 @@ final class ClaudeSession: ObservableObject {
     // MARK: Asking
 
     func send() {
-        let q = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, !isStreaming else { return }
+        var q = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isStreaming else { return }
+        // A window on its own is a question too: "what am I looking at, and what matters?"
+        if q.isEmpty, attachment != nil { q = "What's on this screen? Point out what matters or what I should do next." }
+        guard !q.isEmpty else { return }
         input = ""
-        ask(q)
+        let shot = attachment
+        attachment = nil
+        ask(q, snapshot: shot)
     }
 
-    func ask(_ question: String) {
+    // MARK: Looking at a window (only when you press the eye button)
+
+    func look(at app: NSRunningApplication) {
+        guard !looking else { return }
+        looking = true
+        Task { @MainActor in
+            defer { self.looking = false }
+            do {
+                self.attachment = try await WindowLook.capture(app)
+            } catch {
+                self.flash(error.localizedDescription)
+            }
+        }
+    }
+
+    func flash(_ message: String) {
+        noticeWork?.cancel()
+        notice = message
+        let w = DispatchWorkItem { [weak self] in self?.notice = nil }
+        noticeWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+    }
+
+    func ask(_ question: String, snapshot: WindowSnapshot? = nil) {
         guard !isStreaming else { return }
-        turns.append(Turn(question: question))
+        turns.append(Turn(question: question, snapshot: snapshot))
         let index = turns.count - 1
         isStreaming = true
         let r = route()
@@ -185,7 +222,15 @@ final class ClaudeSession: ObservableObject {
 
         var messages: [[String: Any]] = []
         for (i, t) in turns.enumerated() where i <= index && (!t.failed || i == index) {
-            messages.append(["role": "user", "content": t.question])
+            if let shot = t.snapshot {
+                messages.append(["role": "user", "content": [
+                    ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg",
+                                                 "data": shot.jpeg.base64EncodedString()]],
+                    ["type": "text", "text": "This is a screenshot of \(shot.caption).\n\n\(t.question)"],
+                ]])
+            } else {
+                messages.append(["role": "user", "content": t.question])
+            }
             if i < index, !t.answer.isEmpty { messages.append(["role": "assistant", "content": t.answer]) }
         }
 
@@ -263,18 +308,32 @@ final class ClaudeSession: ObservableObject {
     private func streamCLI(path: String, index: Int) async throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
-        var args = ["-p", turns[index].question,
-                    "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                    "--append-system-prompt", systemPrompt]
-        if let sid = cliSessionID { args += ["--resume", sid] }
-        p.arguments = args
-
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let workdir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Notchi/claude", isDirectory: true)
         try? fm.createDirectory(at: workdir, withIntermediateDirectories: true)
         p.currentDirectoryURL = workdir
+
+        // Claude Code takes pictures as files: write the window next to it for this one
+        // question, and delete it as soon as the answer is done.
+        var prompt = turns[index].question
+        var picture: URL?
+        if let shot = turns[index].snapshot {
+            let url = workdir.appendingPathComponent("window-\(shot.id.uuidString).jpg")
+            try shot.jpeg.write(to: url, options: [.atomic, .completeFileProtection])
+            picture = url
+            prompt = "I'm sharing a screenshot of \(shot.caption), saved as ./\(url.lastPathComponent). "
+                + "Look at that image with the Read tool, then answer: \(prompt)"
+        }
+        defer { if let picture { try? fm.removeItem(at: picture) } }
+
+        var args = ["-p", prompt,
+                    "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                    "--append-system-prompt", systemPrompt]
+        if picture != nil { args += ["--allowedTools", "Read"] }
+        if let sid = cliSessionID { args += ["--resume", sid] }
+        p.arguments = args
 
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")

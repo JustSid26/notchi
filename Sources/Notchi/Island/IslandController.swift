@@ -64,6 +64,8 @@ final class IslandController: ObservableObject {
     private var mouseMonitor: Any?
     private var previousApp: NSRunningApplication?
     private var activatedApp = false
+    /// The last app you used that isn't Notchi: the window the eye button looks at.
+    private(set) var lastUserApp: NSRunningApplication?
     private var bag = Set<AnyCancellable>()
     private var peekHide: DispatchWorkItem?
     private var keyMonitor: Any?
@@ -299,6 +301,14 @@ final class IslandController: ObservableObject {
         terminals.$tabs.map(\.count).removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != me { lastUserApp = front }
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .compactMap { $0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+            .filter { $0.processIdentifier != me }
+            .sink { [weak self] in self?.lastUserApp = $0 }
+            .store(in: &bag)
         settings.$hideFromCapture.dropFirst().removeDuplicates()
             .sink { CapturePrivacy.applyAll(hidden: $0) }
             .store(in: &bag)
@@ -502,6 +512,16 @@ final class IslandController: ObservableObject {
     }
 
     func toggleFromHotkey() { isOpen ? close() : open(.hotkey) }
+
+    /// The eye button: one picture of the window you were using, for your next question.
+    func lookAtWindow() {
+        engaged = true
+        guard let app = lastUserApp, !app.isTerminated else {
+            claude.flash("Click into the window you want Claude to see, then try again.")
+            return
+        }
+        claude.look(at: app)
+    }
 
     private func focusClaude() {
         let front = NSWorkspace.shared.frontmostApplication
