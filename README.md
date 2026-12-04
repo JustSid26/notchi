@@ -181,4 +181,6 @@ backend/      Java backend: heap, Bloom filter, trie, Quickselect, Aho–Corasic
 
 ## License
 
-MIT
+Copyright (C) 2026 Siddharth Lama
+
+Notchi is free software, licensed under the [GNU General Public License v3.0](LICENSE). You can use it, study it, change it and share it. Anything built from it and shared must stay open source under the same license and keep this copyright notice.
